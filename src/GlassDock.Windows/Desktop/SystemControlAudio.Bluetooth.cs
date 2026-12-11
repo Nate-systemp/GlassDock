@@ -81,9 +81,16 @@ internal sealed partial class SystemControlAudio
             while (true)
             {
                 cancel.ThrowIfCancellationRequested();
-                var states = endpoints.Select(endpoint => endpoint.Value!.GetState(out var state) >= 0 ? (uint?)state : null).ToArray();
-                var active = states.Any(state => state is not null && (state.Value & 1) != 0);
-                if (connect ? active : states.All(state => state is not null) && !active) return true;
+                var active = false;
+                var allKnown = true;
+                foreach (var endpoint in endpoints)
+                {
+                    if (endpoint.Value!.GetState(out var state) >= 0)
+                        active |= (state & 1) != 0;
+                    else
+                        allKnown = false;
+                }
+                if (connect ? active : allKnown && !active) return true;
                 if (elapsed.Elapsed >= TimeSpan.FromSeconds(15)) return false;
                 if (cancel.WaitHandle.WaitOne(200)) cancel.ThrowIfCancellationRequested();
             }

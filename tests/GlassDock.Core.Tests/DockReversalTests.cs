@@ -99,7 +99,14 @@ public sealed class DockReversalTests
         Assert.Equal(ms, DockTransitionTiming.Duration(expanded, progress), 6);
 
     [Theory]
-    [InlineData(0)] [InlineData(.1)] [InlineData(.4)] [InlineData(.65)] [InlineData(1)]
-    public void Progress_uses_current_geometry(double progress) =>
-        Assert.Equal(progress, DockTransitionTiming.Progress(120 + 780 * progress, 5 + 63 * progress, 900, 68), 6);
+    [InlineData(0, -68)]
+    [InlineData(.25, -45)]
+    [InlineData(.5, -22)]
+    [InlineData(.75, 1)]
+    [InlineData(1, 24)]
+    public void Slide_position_is_the_same_in_both_directions(double progress, double bottom)
+    {
+        Assert.Equal(bottom, DockTransitionGeometry.SlideBottom(progress, 68, 24), 8);
+        Assert.Equal(bottom, DockTransitionGeometry.SlideBottom(1 - (1 - progress), 68, 24), 8);
+    }
 }

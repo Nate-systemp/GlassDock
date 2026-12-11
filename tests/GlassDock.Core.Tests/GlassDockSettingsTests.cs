@@ -8,7 +8,6 @@ public sealed class GlassDockSettingsTests
 {
     [Theory]
     [InlineData(DockAppearanceMode.Dark, null)]
-    [InlineData(DockAppearanceMode.Light, null)]
     [InlineData(DockAppearanceMode.Frosted, GlassMaterialMode.Frosted)]
     [InlineData(DockAppearanceMode.Clear, GlassMaterialMode.Clear)]
     public void Dock_surface_choices_select_existing_glass_styles(DockAppearanceMode mode, GlassMaterialMode? expected)
@@ -35,13 +34,13 @@ public sealed class GlassDockSettingsTests
         var edited = session.CreateDockAppearanceUpdate(DockAppearanceMode.Light);
         Assert.Equal(original, session.Current);
         Assert.True(session.Replace(edited));
-        Assert.Equal(original with { DockAppearanceMode = DockAppearanceMode.Light }, session.Current);
+        Assert.Equal(original with { DockAppearanceMode = DockAppearanceMode.Frosted }, session.Current);
         Assert.Equal(1, changes);
         Assert.False(session.Replace(edited));
         var reset = session.CreateDefaultEditableSettings();
         Assert.Equal(DockAppearanceMode.Dark, reset.DockAppearanceMode);
         Assert.False(reset.PinDock);
-        Assert.Equal(DockAppearanceMode.Light, session.Current.DockAppearanceMode);
+        Assert.Equal(DockAppearanceMode.Frosted, session.Current.DockAppearanceMode);
         Assert.True(reset.LaunchAtStartup);
     }
 

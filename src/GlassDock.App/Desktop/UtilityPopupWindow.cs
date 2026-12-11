@@ -33,6 +33,8 @@ internal class UtilityPopupWindow : Window
     private Vector4 anchor;
     private double dpi = 1;
     private bool closing, disposed, snippingCaptureActive;
+    private bool backdropReady, firstFrameHidden;
+    private int openingFrames;
     public Action? ScreenshotRequested { get; init; }
     internal Vector4? LeftOfColumn { get; set; }
     internal bool RightAlignToAnchor { get; init; }
@@ -68,6 +70,7 @@ internal class UtilityPopupWindow : Window
         host.Configure();
         transparentBackdrop.SetSolidAppearance(light ? DockAppearanceMode.Light : DockAppearanceMode.Dark, 0, 0);
         transparentBackdrop.SetSurfaceRegions([]);
+        if (panel is QuickSettingsPanel) transparentBackdrop.RenderingModeChanged += OpeningBackdropReady;
         SystemBackdrop = transparentBackdrop;
         captureExcluded = (Application.Current as App)?.BasicRendering != true && host.SetCaptureExclusion(true);
         panel.View.SizeChanged += PanelSizeChanged;
@@ -92,6 +95,23 @@ internal class UtilityPopupWindow : Window
     private void RootLoaded(object sender, RoutedEventArgs args)
     {
         if (IsOpen) Reposition(anchor);
+    }
+
+    private void OpeningBackdropReady(object? sender, EventArgs args)
+    {
+        backdropReady = true;
+        transparentBackdrop.RenderingModeChanged -= OpeningBackdropReady;
+        if (firstFrameHidden) CompositionTarget.Rendering += RevealAfterFirstFrame;
+    }
+
+    private void RevealAfterFirstFrame(object? sender, object args)
+    {
+        // Rendering runs before the frame is drawn, so keep the first frame hidden.
+        if (++openingFrames < 2) return;
+        CompositionTarget.Rendering -= RevealAfterFirstFrame;
+        firstFrameHidden = false;
+        host.TrySetLayeredOpacity(255);
+        Animate(false);
     }
 
     private void RootKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
@@ -121,6 +141,8 @@ internal class UtilityPopupWindow : Window
     {
         if (disposed) return;
         disposed = true; IsOpen = false;
+        transparentBackdrop.RenderingModeChanged -= OpeningBackdropReady;
+        CompositionTarget.Rendering -= RevealAfterFirstFrame;
         Activated -= PopupActivated;
         Closed -= PopupClosed;
         panel.View.SizeChanged -= PanelSizeChanged;
@@ -190,13 +212,19 @@ internal class UtilityPopupWindow : Window
         if (AnimateControls is not null) root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         if (IsOpen && !closing) { Reposition(source); Activate(); host.ActivateForUserInput(); _ = panel.RefreshAsync(); return; }
         IsOpen = true; closing = false; root.IsHitTestVisible = true;
+        if (panel is QuickSettingsPanel && openingFrames == 0 && host.TrySetLayeredOpacity(0))
+        {
+            firstFrameHidden = true;
+            if (backdropReady) CompositionTarget.Rendering += RevealAfterFirstFrame;
+        }
         // Prepare the first composition frame before making this native popup visible.
         // The existing Animate(false) takes over from zero opacity.
         if (AnimateControls is null && (animations || UseQuickSettingsMotion))
             ElementCompositionPreview.GetElementVisual(root).Opacity = 0;
         Reposition(source); Activate(); host.ActivateForUserInput();
         DetailsVisibilityChanged?.Invoke(this, EventArgs.Empty);
-        Animate(false); _ = panel.RefreshAsync();
+        if (!firstFrameHidden) Animate(false);
+        _ = panel.RefreshAsync();
     }
 
     public void Reposition(Vector4 source, bool surfacesChanged = false)
@@ -280,7 +308,7 @@ internal class UtilityPopupWindow : Window
         closing = true; root.IsHitTestVisible = false;
         Hiding?.Invoke(this, EventArgs.Empty);
         DetailsVisibilityChanged?.Invoke(this, EventArgs.Empty);
-        if (immediate) FinishHide(); else Animate(true);
+        if (immediate || firstFrameHidden) FinishHide(); else Animate(true);
     }
     private void FinishHide()
     {

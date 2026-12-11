@@ -11,12 +11,6 @@ Feel spatial, elegant and distinctly Doky while respecting Windows conventions. 
 Eventually expand smoothly on proximity, support pinned and running apps, and minimize when appropriate. Taskbar replacement requires proven recovery.
 ## 5. Home indicator
 A tiny iOS-style bottom-center indicator will provide a discoverable dock entry point.
-## 6. Glass Home
-A full-screen launcher, eventually invoked by the bare Windows key, preferably on the active monitor.
-## 7. Application launcher
-Installed, pinned, recent and system apps; Settings, Control Panel, File Explorer, Terminal and appropriate utilities. Discovery and launching start in Phase 5.
-## 8. Search
-The separately authorized Glass Home search follow-up searches cached installed applications and a Windows Settings catalog. Matching ranks exact, starts-with, word-prefix, then substring matches. Compact search results and keyboard navigation are independent of the existing mouse-driven Expanded Home state. Pinned apps, recent files, power actions, Task View, and web search are outside this follow-up.
 ## 9. Running applications
 Visual running/active indicators and window activation behavior, without unsafe shell interference.
 ## 10. System status

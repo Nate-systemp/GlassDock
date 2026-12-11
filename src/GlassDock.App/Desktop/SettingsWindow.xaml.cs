@@ -31,12 +31,20 @@ public sealed partial class SettingsWindow : Window
     private bool saving
     {
         get => saveInProgress;
-        set { saveInProgress = value; if (PageScroll is not null) PageScroll.IsEnabled = !value; }
+        set
+        {
+            saveInProgress = value;
+            if (PageScroll is not null) PageScroll.IsEnabled = !value;
+            if (!value) TryFinishSettingsClose();
+        }
     }
     private bool closed;
     private bool permanentlyClosing;
+    private bool closePending;
+    private bool HasPendingEdits => glassDirty || saving || updateBusy || editQueued || sliderEditing;
     private bool populating;
     private ManualUpdateService? updates;
+    private bool aboutInitialized;
     private bool updateBusy;
     private readonly CancellationTokenSource updateLifetime;
 
@@ -78,31 +86,28 @@ public sealed partial class SettingsWindow : Window
         var startupEnabled = startupService.IsEnabled();
         Populate(settingsSession.Current with { LaunchAtStartup = startupEnabled });
         InitializeSettingsShell();
-        // Keep the editor alive while it has unsaved changes or work in progress.
-        AppWindow.Closing += (_, args) =>
-        {
-            if (permanentlyClosing || shutdown.IsRequested) return;
-            if (glassDirty || saving || updateBusy || editQueued || sliderEditing)
-            {
-                args.Cancel = true;
-                AppWindow.Hide();
-            }
-        };
-        PopulateAbout();
+        AppWindow.Closing += SettingsClosing;
         badges.Changed += NotificationsChanged;
         UpdateNotificationStatus();
-        RecoveryModeStatusText.Text = safeMode
-            ? "Safe Mode is active. Taskbar suppression, Doky Win-key interception, and Hover Wave are disabled for this session."
-            : "Normal mode is active.";
-        ResumeTaskbarButton.IsEnabled = !safeMode;
         SetStatus("Settings loaded.", success: true);
-        Closed += (_, _) =>
+        Closed += SettingsClosed;
+    }
+
+    private void SettingsClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)
+    {
+        if (permanentlyClosing || shutdown.IsRequested || !HasPendingEdits) return;
+        args.Cancel = true;
+        closePending = true;
+        sender.Hide();
+    }
+
+    private void TryFinishSettingsClose()
+    {
+        if (!closePending || closed || HasPendingEdits) return;
+        DispatcherQueue.TryEnqueue(() =>
         {
-            closed = true;
-            badges.Changed -= NotificationsChanged;
-            updateLifetime.Cancel();
-            updateLifetime.Dispose();
-        };
+            if (closePending && !closed && !HasPendingEdits) ClosePermanently();
+        });
     }
 
     public void ClosePermanently()
@@ -113,12 +118,14 @@ public sealed partial class SettingsWindow : Window
 
     public void ShowCentered(nint owner)
     {
+        closePending = false;
         var area = WindowsMonitorService.GetWorkAreaForWindow(owner);
         var size = AppWindow.Size;
         AppWindow.Move(new global::Windows.Graphics.PointInt32(
             area.X + (area.Width - size.Width) / 2,
             area.Y + (area.Height - size.Height) / 2));
         AppWindow.Show();
+        SetDockPreviewVisible(selectedPage == "Appearance");
         Activate();
         WindowsMonitorService.BringWindowToFront(WinRT.Interop.WindowNative.GetWindowHandle(this));
     }
@@ -153,6 +160,9 @@ public sealed partial class SettingsWindow : Window
         populating = true;
 
         NativeVolumeOsdToggle.IsOn = settings.SuppressNativeVolumeOsd;
+        AppIconStyleBox.SelectedIndex = (int)settings.AppIconStyle;
+        CustomAppIconPanel.Visibility = settings.AppIconStyle == AppIconStyle.Custom ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCustomIconSelection();
 
         if (!glassDirty) LoadGlassDraft(settings);
         UpdateDockAppearanceDescription(glassDraft.Mode);
@@ -345,7 +355,6 @@ public sealed partial class SettingsWindow : Window
         VersionText.Text = version is null
             ? "Version unavailable"
             : $"Version {version.Major}.{version.Minor}.{version.Build}";
-        SettingsPathText.Text = settingsStore.SettingsFilePath;
         try
         {
             updates = new ManualUpdateService();
@@ -441,13 +450,13 @@ public sealed partial class SettingsWindow : Window
         InstallUpdateButton.IsEnabled = !busy;
         UpdateProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (message is not null) UpdateStatusText.Text = message;
+        if (!busy) TryFinishSettingsClose();
     }
 
     private void UpdateDockAppearanceDescription(DockAppearanceMode mode)
     {
         DockAppearanceDescription.Text = mode switch
         {
-            DockAppearanceMode.Light => "Soft off-white solid surface with no glass effect.",
             DockAppearanceMode.Dark => "Deep charcoal solid surface with no glass effect.",
             DockAppearanceMode.Frosted => "Soft blurred glass with stronger diffusion and an opaque feel.",
             DockAppearanceMode.Clear => "The clearest glass preset with minimal blur and higher transparency.",
@@ -473,21 +482,41 @@ public sealed partial class SettingsWindow : Window
     private void ShowSettingsPage(string page)
     {
         if (!navigation.ContainsKey(page)) return;
+        if (SettingsRoot.FindName(page + "Page") is not FrameworkElement destination) return;
+        if (page != selectedPage && SettingsRoot.FindName(selectedPage + "Page") is FrameworkElement previous)
+            previous.Visibility = Visibility.Collapsed;
+        destination.Visibility = Visibility.Visible;
         selectedPage = page;
         var showAppearance = page == "Appearance";
         ApplyButton.Visibility = showAppearance ? Visibility.Visible : Visibility.Collapsed;
-        glassPreview?.SetVisible(showAppearance && AppWindow.IsVisible);
+        SetDockPreviewVisible(showAppearance && AppWindow.IsVisible);
         foreach (var definition in SettingsCatalog.Pages)
-        {
-            if (SettingsRoot.FindName(definition.Id + "Page") is FrameworkElement content)
-                content.Visibility = definition.Id == page ? Visibility.Visible : Visibility.Collapsed;
             SetNavigationState(navigation[definition.Id], definition.Id == page);
-        }
         PageScroll.ChangeView(null, 0, null, true);
-        if (page == "Apps") RefreshMissingPins();
+        if (page == "Apps")
+        {
+            RefreshMissingPins();
+            RefreshCustomIconApps();
+        }
         if (page == "Utilities") RefreshUtilitiesPage();
         if (page == "System")
+        {
+            RecoveryModeStatusText.Text = safeMode
+                ? "Safe Mode is active. Taskbar suppression, Doky Win-key interception, and Hover Wave are disabled for this session."
+                : "Normal mode is active.";
+            ResumeTaskbarButton.IsEnabled = !safeMode;
             HelperStatusText.Text = "The helper is managed by the active dock session. Settings does not have a live helper connection status; use recovery actions below if elevated apps do not respond.";
+        }
+        if (page == "Advanced")
+        {
+            SettingsPathText.Text = settingsStore.SettingsFilePath;
+            UpdateRenderingStatus();
+        }
+        if (page == "About" && !aboutInitialized)
+        {
+            PopulateAbout();
+            aboutInitialized = true;
+        }
     }
 
     private void RefreshMissingPinsClick(object sender, RoutedEventArgs e)
@@ -633,8 +662,8 @@ public sealed partial class SettingsWindow : Window
                 return;
 
             if (applyVisuals) glassDirty = false;
-            settingsSession.Replace(edited);
-            Populate(settingsSession.Current);
+            if (!settingsSession.Replace(edited))
+                Populate(settingsSession.Current);
             SetStatus(applyVisuals ? "Saved. Changes are active now." : "Saved. Glass preview changes still need Apply.", success: true);
         }
         catch (OperationCanceledException) when (shutdown.IsRequested)
@@ -783,8 +812,8 @@ public sealed partial class SettingsWindow : Window
             if (closed || shutdown.IsRequested)
                 return;
 
-            settingsSession.Replace(edited);
-            Populate(settingsSession.Current);
+            if (!settingsSession.Replace(edited))
+                Populate(settingsSession.Current);
             SetStatus(successMessage, success: true);
         }
         catch (OperationCanceledException) when (shutdown.IsRequested)
@@ -818,6 +847,7 @@ public sealed partial class SettingsWindow : Window
 
     private void SetStatus(string message, bool success)
     {
+        if (closed) return;
         StatusText.Text = message;
         StatusText.Foreground = new SolidColorBrush(success
             ? (settingsSession.Current.UtilityTheme == UtilityTheme.Light ? ColorHelper.FromArgb(255, 36, 98, 68) : ColorHelper.FromArgb(255, 145, 220, 182))

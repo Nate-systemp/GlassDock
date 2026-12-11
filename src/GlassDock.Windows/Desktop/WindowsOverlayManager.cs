@@ -610,14 +610,17 @@ public sealed class WindowsOverlayManager : IDisposable
         }
     }
 
-    public void SetPeekInteraction(double bottom)
+    public void SetPeekInteraction(double bottom, double layoutScale = 1)
     {
-        var hostWidth = NativeMethods.GetClientRect(hwnd, out var client) ? (client.Right - client.Left) / Scale : Width;
-        var hostHeight = client.Bottom > client.Top ? (client.Bottom - client.Top) / Scale : Height;
-        var left = (hostWidth - 120) / 2;
-        var top = hostHeight - bottom - 5;
-        SetInteractionPolygon([(left, top), (left + 120, top),
-            (left + 120, top + 13), (left, top + 13)]);
+        var scale = Scale;
+        var hasClient = NativeMethods.GetClientRect(hwnd, out var client);
+        var hostWidth = hasClient ? (client.Right - client.Left) / scale : Width;
+        var hostHeight = hasClient ? (client.Bottom - client.Top) / scale : Height;
+        var width = DockTransitionGeometry.CollapsedWidth * layoutScale;
+        var left = (hostWidth - width) / 2;
+        var top = hostHeight - bottom - DockTransitionGeometry.CollapsedHeight * layoutScale;
+        SetInteractionPolygon([(left, top), (left + width, top),
+            (left + width, hostHeight), (left, hostHeight)]);
     }
 
     public bool TryGetPointerPosition(out double x, out double y)

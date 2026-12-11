@@ -18,7 +18,6 @@ internal sealed class DockAnimationController : IDisposable
 
     private readonly GlassSurface surface;
     private readonly Panel icons;
-    private readonly DockIconTransition iconTransition;
     private readonly FrameworkElement indicator;
     private readonly Canvas hoverArtworkForeground;
     private readonly Dictionary<Image, Image> hoverArtworkMirrors = new(ReferenceEqualityComparer.Instance);
@@ -46,40 +45,31 @@ internal sealed class DockAnimationController : IDisposable
     public event EventHandler? PlacementChanged;
     public event EventHandler? HoverPresentationChanged;
 
-    private Storyboard? active;
     private Storyboard? indicatorFade;
     private TaskCompletionSource<bool>? completion;
     private bool disposed;
-    private double expandedWidth = 560, expandedHeight = 68;
-    private double layoutScale = 1;
+    private double expandedHeight = 68;
     public void SetLayoutScale(double scale)
     {
-        layoutScale = iconTransition.LayoutScale = scale;
-        indicator.Width = 120 * scale; indicator.Height = 5 * scale;
-        if (indicator is Border border) border.CornerRadius = new(2.5 * scale);
+        indicator.Width = DockTransitionGeometry.CollapsedWidth * scale;
+        indicator.Height = DockTransitionGeometry.CollapsedHeight * scale;
+        if (indicator is Border border) border.CornerRadius = new(indicator.Height / 2);
     }
-    private double pathStartProgress, pathStartBottom, pathTargetBottom;
-    private double collapsedBottom;
-    private bool pathExpanded;
-    private readonly Slider progressClock = new() { Minimum = 0, Maximum = 1 };
-    private double Progress { get => progressClock.Value; set => progressClock.Value = value; }
-    private void ProgressChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs args) => ApplyProgress();
+
+    private double expandedBottom;
+    private double progress;
+    private double transitionFrom, transitionTo, transitionDuration;
+    private long transitionStarted;
 
     private void ApplyProgress()
     {
         if (disposed) return;
-        var p = Math.Clamp(Progress, 0, 1);
-        var frame = DockTransitionGeometry.At(p, expandedWidth, expandedHeight, layoutScale);
-        surface.Width = indicator.Width = frame.Width;
-        surface.Height = indicator.Height = frame.Height;
-        if (indicator is Border pill) pill.CornerRadius = new CornerRadius(frame.CornerRadius);
-        var remaining = (pathExpanded ? 1 : 0) - pathStartProgress;
-        var fraction = Math.Abs(remaining) < .000001 ? 1 : Math.Clamp((p - pathStartProgress) / remaining, 0, 1);
-        var bottom = pathStartBottom + (pathTargetBottom - pathStartBottom) * fraction;
-        icons.Margin = new Thickness(0, 0, 0, bottom);
-        ApplyBottom(bottom);
-        indicator.Opacity = 1 - frame.MaterialBlend;
-        surface.Opacity = frame.MaterialBlend;
+        var blend = Math.Clamp(progress / .15, 0, 1);
+        indicator.Opacity = 1 - blend * blend * (3 - 2 * blend);
+        surface.Margin = icons.Margin = new Thickness(0, 0, 0,
+            DockTransitionGeometry.SlideBottom(progress, expandedHeight, expandedBottom));
+        surface.Opacity = icons.Opacity = progress > 0 ? 1 : 0;
+        PlacementChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private bool interactionHeld;
@@ -92,10 +82,8 @@ internal sealed class DockAnimationController : IDisposable
         Canvas hoverArtworkForeground)
     {
         this.hoverArtworkForeground = hoverArtworkForeground;
-        progressClock.ValueChanged += ProgressChanged;
         this.surface = surface;
         this.icons = icons;
-        iconTransition = new(icons, surface);
         this.indicator = indicator;
 
         magnificationTimer =
@@ -112,6 +100,20 @@ internal sealed class DockAnimationController : IDisposable
         placementTimer.Tick += (_, _) =>
         {
             if (disposed) return;
+            if (completion is { } pending)
+            {
+                var fraction = Math.Clamp((Environment.TickCount64 - transitionStarted) / transitionDuration, 0, 1);
+                var easedProgress = (1 - Math.Cos(Math.PI * fraction)) / 2;
+                progress = fraction == 1 ? transitionTo : transitionFrom + (transitionTo - transitionFrom) * easedProgress;
+                ApplyProgress();
+                if (fraction == 1 && ReferenceEquals(completion, pending))
+                {
+                    placementTimer.Stop();
+                    completion = null;
+                    pending.TrySetResult(true);
+                }
+                return;
+            }
             var t = Math.Clamp((Environment.TickCount64 - placementStarted) / placementDuration, 0, 1);
             if (t == 1) { placementTimer.Stop(); IsPlacementAnimating = false; }
 
@@ -119,25 +121,26 @@ internal sealed class DockAnimationController : IDisposable
                 ? Math.Sin(t * Math.PI / 2)
                 : 1 - Math.Cos(t * Math.PI / 2);
 
-            ApplyBottom(placementFrom + (placementTarget - placementFrom) * eased);
+            ApplyPeekBottom(placementFrom + (placementTarget - placementFrom) * eased);
         };
     }
 
-    public void SetBottom(double bottom)
+    public void SetPeekBottom(double bottom)
     {
+        if (completion is not null) return;
         placementTimer.Stop(); IsPlacementAnimating = false;
-        ApplyBottom(bottom);
+        ApplyPeekBottom(bottom);
     }
 
-    public void AnimateBottom(double bottom, double milliseconds)
+    public void AnimatePeekBottom(double bottom, double milliseconds)
     {
-        if (disposed) return;
+        if (disposed || completion is not null) return;
         if (!new UISettings().AnimationsEnabled || milliseconds <= 0)
         {
-            SetBottom(bottom);
+            SetPeekBottom(bottom);
             return;
         }
-        placementFrom = surface.Margin.Bottom;
+        placementFrom = indicator.Margin.Bottom;
         placementTarget = bottom;
         placementStarted = Environment.TickCount64;
         placementDuration = milliseconds;
@@ -145,9 +148,9 @@ internal sealed class DockAnimationController : IDisposable
         placementTimer.Start();
     }
 
-    private void ApplyBottom(double bottom)
+    private void ApplyPeekBottom(double bottom)
     {
-        surface.Margin = indicator.Margin = new Thickness(0, 0, 0, bottom);
+        indicator.Margin = new Thickness(0, 0, 0, bottom);
         PlacementChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -209,99 +212,64 @@ internal sealed class DockAnimationController : IDisposable
     public void ResizeExpanded(double width, double height)
     {
         if (disposed) return;
-        expandedWidth = width;
         expandedHeight = height;
-        iconTransition.SetExpandedSize(width, height);
-        surface.Width = indicator.Width = width;
-        surface.Height = indicator.Height = height;
+        surface.Width = width;
+        surface.Height = height;
     }
 
     public void RetargetExpandedSize(double width, double height)
     {
-        if (disposed) return;
-        expandedWidth = width;
-        expandedHeight = height;
-        iconTransition.SetExpandedSize(width, height);
+        ResizeExpanded(width, height);
         ApplyProgress();
     }
 
-    public void SetPlacementHeight(double height)
+    public void SetExpandedBottom(double bottom)
     {
-        expandedHeight = height;
-        iconTransition.SetExpandedSize(expandedWidth, height);
+        expandedBottom = bottom;
+        ApplyProgress();
     }
 
     public Task<bool> AnimateAsync(
         bool expanded,
-        double targetWidth = 560,
-        double targetHeight = 68,
-        double? bottom = null)
+        double targetWidth,
+        double targetHeight,
+        double bottom)
     {
         if (!icons.DispatcherQueue.HasThreadAccess)
             throw new InvalidOperationException("Dock transitions must run on the UI thread.");
         ObjectDisposedException.ThrowIf(disposed, this);
-        var started =
-            System.Diagnostics.Stopwatch.StartNew();
-
         Trace(
             $"AnimateAsync({expanded}, targetWidth={targetWidth}), previousPending={completion is { Task.IsCompleted: false }}");
 
-        var progress = DockTransitionTiming.Progress(surface.Width, surface.Height, targetWidth, targetHeight, layoutScale);
-        var currentBottom = surface.Margin.Bottom;
-        if (expanded && progress <= .000001) collapsedBottom = currentBottom;
-        var previous = active;
-        active = null;
-        previous?.Stop();
         completion?.TrySetResult(false);
         completion = null;
         StopIndicatorOpacityAnimation();
         placementTimer.Stop();
         IsPlacementAnimating = false;
 
-        expandedWidth = targetWidth;
-        expandedHeight = targetHeight;
-        pathStartProgress = progress;
-        pathStartBottom = currentBottom;
-        pathTargetBottom = expanded ? bottom ?? currentBottom : collapsedBottom;
-        pathExpanded = expanded;
-        iconTransition.SetExpandedSize(targetWidth, targetHeight);
-        Progress = progress;
-        ApplyProgress();
+        expandedBottom = bottom;
+        RetargetExpandedSize(targetWidth, targetHeight);
 
         var animationsEnabled = new UISettings().AnimationsEnabled;
         Trace($"AnimationsEnabled={animationsEnabled}");
         if (!animationsEnabled)
         {
             ResetMagnification(immediate: true);
-            Progress = expanded ? 1 : 0;
+            progress = expanded ? 1 : 0;
             ApplyProgress();
             return Task.FromResult(true);
         }
 
         if (!expanded) ResetMagnification();
-        active = new Storyboard();
-        var duration = (int)Math.Round(DockTransitionTiming.Duration(expanded, progress));
-        Add(progressClock, "Value", progress, EasingMode.EaseInOut, (duration, expanded ? 1 : 0));
         var pending =
             new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        transitionFrom = progress;
+        transitionTo = expanded ? 1 : 0;
+        transitionDuration = Math.Max(1, Math.Round(DockTransitionTiming.Duration(expanded, progress)));
+        transitionStarted = Environment.TickCount64;
         completion = pending;
-
-        var storyboard = active;
-        storyboard.Completed +=
-            (_, _) =>
-            {
-                if (!ReferenceEquals(active, storyboard) || !ReferenceEquals(completion, pending)) return;
-                Trace(
-                    $"Completed({expanded}) elapsed={started.ElapsedMilliseconds}ms width={surface.ActualWidth} height={surface.ActualHeight} icons={icons.Opacity}");
-
-                pending.TrySetResult(true);
-            };
-
-        Trace(
-            $"Begin({expanded})");
-
-        storyboard.Begin();
+        placementTimer.Start();
 
         return pending.Task;
     }
@@ -532,97 +500,21 @@ internal sealed class DockAnimationController : IDisposable
             $"[DockAnimation] {message}");
     }
 
-    private void Add(
-        DependencyObject target,
-        string property,
-        double from,
-        EasingMode easingMode,
-        params (int Milliseconds, double Value)[] frames)
-    {
-        var animation =
-            new DoubleAnimationUsingKeyFrames
-            {
-                EnableDependentAnimation = true
-            };
-
-        animation.KeyFrames.Add(
-            new DiscreteDoubleKeyFrame
-            {
-                KeyTime =
-                    KeyTime.FromTimeSpan(
-                        TimeSpan.Zero),
-                Value = from
-            });
-
-        foreach (var (milliseconds, value) in frames)
-        {
-            animation.KeyFrames.Add(
-                new EasingDoubleKeyFrame
-                {
-                    KeyTime =
-                        KeyTime.FromTimeSpan(
-                            TimeSpan.FromMilliseconds(
-                                milliseconds)),
-                    Value = value,
-                    EasingFunction =
-                        new SineEase
-                        {
-                            EasingMode =
-                                easingMode
-                        }
-                });
-        }
-
-        Storyboard.SetTarget(
-            animation,
-            target);
-
-        Storyboard.SetTargetProperty(
-            animation,
-            property);
-
-        active!.Children.Add(
-            animation);
-    }
-
     public bool FreezeCurrentTransitions()
     {
-        var progress = Progress;
-        var hadTransition = IsPlacementAnimating || active is not null || indicatorFade is not null;
-        var bottom = surface.Margin.Bottom;
-        var width = double.IsFinite(surface.Width) ? surface.Width : surface.ActualWidth;
-        var height = double.IsFinite(surface.Height) ? surface.Height : surface.ActualHeight;
-        var surfaceOpacity = surface.Opacity;
-        var indicatorWidth = double.IsFinite(indicator.Width) ? indicator.Width : indicator.ActualWidth;
-        var indicatorOpacity = indicator.Opacity;
+        var hadTransition = IsPlacementAnimating || completion is not null || indicatorFade is not null;
 
         placementTimer.Stop();
         IsPlacementAnimating = false;
-        var previous = active;
-        active = null;
-        previous?.Stop();
         completion?.TrySetResult(false);
         completion = null;
-        indicatorFade?.Stop();
-        indicatorFade = null;
-
-        Progress = progress;
-        ApplyProgress();
-        surface.Width = width;
-        surface.Height = height;
-        surface.Opacity = surfaceOpacity;
-        indicator.Width = indicatorWidth;
-        indicator.Opacity = indicatorOpacity;
-        ApplyBottom(bottom);
+        StopIndicatorOpacityAnimation();
         return hadTransition;
     }
 
     public void Stop()
     {
         placementTimer.Stop(); IsPlacementAnimating = false;
-        var previous = active;
-        active = null;
-        previous?.Stop();
         StopIndicatorOpacityAnimation();
         completion?.TrySetResult(false);
         completion = null;
@@ -645,7 +537,6 @@ internal sealed class DockAnimationController : IDisposable
         observedBadgeIcons.Clear();
         badgeRefreshQueued = false;
 
-        active = null;
     }
 
     public void Dispose()
@@ -653,9 +544,7 @@ internal sealed class DockAnimationController : IDisposable
         if (disposed) return;
         Stop();
         disposed = true;
-        progressClock.ValueChanged -= ProgressChanged;
         icons.SizeChanged -= HoverLayoutChanged;
-        iconTransition.Dispose();
         PlacementChanged = null;
         HoverPresentationChanged = null;
     }

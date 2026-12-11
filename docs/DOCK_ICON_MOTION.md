@@ -1,5 +1,12 @@
 # Reversible icon motion
 
+The current dock slides vertically at its expanded size. One eased progress
+value moves the dock surface and icon row together from below the monitor to the
+configured bottom margin. The minimized indicator is 180 DIP wide before dock
+scaling, and its input region extends to the monitor edge within that width.
+
+## Earlier implementation
+
 The previous icon row faded out in 145 ms while the dock continued its 300-ms
 collapse. It now has one retained parent CompositeTransform. The actual animated
 dock width/height determine normalized progress, which directly drives icon scale,

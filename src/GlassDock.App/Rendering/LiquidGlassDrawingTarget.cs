@@ -57,7 +57,7 @@ internal sealed class LiquidGlassDrawingTarget : IDisposable
 
     public void Dispose()
     {
-        ElementCompositionPreview.SetElementChildVisual(Element, null);
+        if (visual is not null) ElementCompositionPreview.SetElementChildVisual(Element, null);
         if (visual is not null) visual.Brush = null;
         if (brush is not null) brush.Surface = null;
         visual?.Dispose(); visual = null;

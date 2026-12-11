@@ -76,19 +76,26 @@ public sealed class DockInteractionRegionTests
 
                 manager.SetPeekInteraction(24);
                 Assert.Equal(0, GetWindowRgn(window, region));
-                Hit(320, 125, true);
-                Hit(320, 120, true);
-                Hit(320, 105, false);
-                Hit(240, 120, false);
-                Hit(259, 120, false);
-                Hit(381, 120, false);
-                Hit(320, 130, false);
+                var center = 320 / scale;
+                var bottom = 144 / scale;
+                Hit(center, bottom - 27, true);
+                Hit(center, bottom - 1, true);
+                Hit(center, bottom - 30, false);
+                Hit(center - 89, bottom - 1, true);
+                Hit(center + 89, bottom - 1, true);
+                Hit(center - 91, bottom - 1, false);
+                Hit(center + 91, bottom - 1, false);
+                Hit(center, bottom, false);
+
+                manager.SetPeekInteraction(24, .8);
+                Hit(center + 71, bottom - 1, true);
+                Hit(center + 73, bottom - 1, false);
 
                 manager.SetPeekInteraction(-2);
                 Assert.Equal(0, GetWindowRgn(window, region));
-                Hit(320, 143, true);
-                Hit(320, 139, false);
-                Hit(240, 143, false);
+                Hit(center, bottom - 1, true);
+                Hit(center, bottom - 5, false);
+                Hit(center - 91, bottom - 1, false);
             }
         }
         finally { DeleteObject(region); DestroyWindow(window); }

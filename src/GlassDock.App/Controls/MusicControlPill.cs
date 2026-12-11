@@ -37,9 +37,12 @@ internal sealed class MusicControlPill : Grid, IDisposable
     private readonly Rectangle previousCover = new();
     private readonly Rectangle cover = new();
     private readonly Border coverBackdrop = new() { Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(32, 255, 255, 255)) };
+    private readonly Canvas titleViewport = new() { Width = TitleWidth, VerticalAlignment = VerticalAlignment.Center };
+    private readonly RectangleGeometry titleClip = new();
+    private readonly TranslateTransform titleOffset = new();
     private readonly TextBlock trackTitle = new() { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
         FontFamily = new("Segoe UI Variable Text"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-        MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        MaxLines = 1, TextWrapping = TextWrapping.NoWrap };
     private readonly RectangleGeometry trackClip = new();
     private readonly UtilityIcon fallback = new() { Width = 14, Height = 14,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -48,7 +51,8 @@ internal sealed class MusicControlPill : Grid, IDisposable
     private readonly (Button Button, UtilityIcon Icon) previous, toggle, next;
     private readonly bool animations = new global::Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
     private MusicPlayback playback = new();
-    private Storyboard? layoutMotion, coverMotion;
+    private Storyboard? layoutMotion, coverMotion, titleMotion;
+    private bool titleVisible;
     private byte[]? artworkBytes;
     private CancellationTokenSource? artworkDecode;
     private int artworkRevision;
@@ -56,6 +60,7 @@ internal sealed class MusicControlPill : Grid, IDisposable
     private UtilityTheme theme;
     private DockAppearanceMode mode;
     private bool? pauseIcon;
+    private uint controlColor;
     private bool disposed;
 
     private double TargetWidth => (playback.Playing ? MaximumWidth : IdleControlsWidth) * scale;
@@ -74,16 +79,18 @@ internal sealed class MusicControlPill : Grid, IDisposable
         artwork.Children.Add(previousCover);
         artwork.Children.Add(cover);
         track.Children.Add(artwork);
-        track.Children.Add(trackTitle);
+        titleViewport.Clip = titleClip;
+        trackTitle.RenderTransform = titleOffset;
+        titleViewport.Children.Add(trackTitle);
+        track.Children.Add(titleViewport);
         Children.Add(track);
         Children.Add(controls);
         SizeChanged += (_, args) => ClipTrack(args.NewSize.Width);
+        Loaded += (_, _) => UpdateTitleMotion();
+        Unloaded += (_, _) => StopTitleMotion();
         previous = AddButton(MusicCommand.Previous, "Previous track");
         toggle = AddButton(MusicCommand.PlayPause, "Play");
         next = AddButton(MusicCommand.Next, "Next track");
-        _ = previous.Icon.SetAsync("rewind", true, 0xFFFFFFFF);
-        _ = next.Icon.SetAsync("fast-forward", true, 0xFFFFFFFF);
-        _ = fallback.SetAsync("music-note", true, 0xFFFFFFFF);
         Width = IdleControlsWidth;
         music.Changed += PlaybackChanged;
     }
@@ -104,7 +111,7 @@ internal sealed class MusicControlPill : Grid, IDisposable
         return (button, icon);
     }
 
-    internal void Configure(double dockScale, UtilityTheme utilityTheme, DockAppearanceMode appearance, double dockIconSize)
+    internal void Configure(double dockScale, UtilityTheme utilityTheme, DockAppearanceMode appearance)
     {
         theme = appearance.GlassStyle() is null
             ? appearance == DockAppearanceMode.Light ? UtilityTheme.Light : UtilityTheme.Dark
@@ -113,15 +120,26 @@ internal sealed class MusicControlPill : Grid, IDisposable
         var scaleChanged = scale != dockScale;
         scale = dockScale;
         var rgb = UtilityColors.Surface(theme);
-        tint.Background = new SolidColorBrush(mode.GlassStyle() is null ? DockControlPalette.SolidSurface(DockAppearanceMode.Dark) :
+        tint.Background = new SolidColorBrush(mode.GlassStyle() is null ? DockControlPalette.SolidSurface(mode) :
             global::Windows.UI.Color.FromArgb(12, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        var color = mode == DockAppearanceMode.Light ? UtilityColors.Icon(UtilityTheme.Light, false) : 0xFFFFFFFF;
+        if (controlColor != color)
+        {
+            controlColor = color;
+            pauseIcon = null;
+            ((SolidColorBrush)trackTitle.Foreground).Color = DockControlPalette.Foreground(mode);
+            ((SolidColorBrush)coverBackdrop.Background).Color = DockControlPalette.Surface(mode, 32);
+            _ = previous.Icon.SetAsync("rewind", true, color);
+            _ = next.Icon.SetAsync("fast-forward", true, color);
+            _ = fallback.SetAsync("music-note", true, color);
+        }
         artwork.Width = artwork.Height = ArtworkSize * scale;
         var radius = 8 * scale;
         coverBackdrop.CornerRadius = new(radius);
         cover.RadiusX = cover.RadiusY = previousCover.RadiusX = previousCover.RadiusY = radius;
         track.Margin = new(TrackInset * scale, 0, 0, 0);
         track.Spacing = TrackGap * scale;
-        trackTitle.Width = TitleWidth * scale;
+        titleViewport.Width = TitleWidth * scale;
         trackTitle.FontSize = Math.Max(11, 14 * scale);
         controls.Margin = new(0, 0, ControlsInset * scale, 0);
         fallback.Width = fallback.Height = 18 * scale;
@@ -129,11 +147,11 @@ internal sealed class MusicControlPill : Grid, IDisposable
         {
             button.Width = TargetButtonWidth;
             button.Height = 44 * scale;
-            icon.Width = icon.Height = 30 * scale;
+            icon.Width = icon.Height = 26 * scale;
         }
         toggle.Button.Width = TargetButtonWidth;
         toggle.Button.Height = 48 * scale;
-        SetPlayPauseIconSize(dockIconSize);
+        toggle.Icon.Width = toggle.Icon.Height = 30 * scale;
         if (scaleChanged)
         {
             layoutMotion?.Stop();
@@ -143,10 +161,9 @@ internal sealed class MusicControlPill : Grid, IDisposable
             if (!playback.Playing) ClearArtwork();
         }
         PlaybackChanged(this, EventArgs.Empty);
+        if (scaleChanged) UpdateTitleMotion();
         ClipTrack(Width);
     }
-
-    internal void SetPlayPauseIconSize(double size) => toggle.Icon.Width = toggle.Icon.Height = Math.Clamp(size, 34 * scale, 40 * scale);
 
     internal void SetUtilityHeight(double height)
     {
@@ -163,7 +180,15 @@ internal sealed class MusicControlPill : Grid, IDisposable
         playback = music.Playback;
         UpdateControls();
         if (playback.Playing)
-            trackTitle.Text = string.IsNullOrWhiteSpace(playback.Title) ? "Now playing" : playback.Title;
+        {
+            var title = string.IsNullOrWhiteSpace(playback.Title) ? "Now playing" : playback.Title;
+            if (trackTitle.Text != title || !wasPlaying)
+            {
+                trackTitle.Text = title;
+                UpdateTitleMotion();
+            }
+        }
+        else if (wasPlaying) StopTitleMotion();
         if (wasPlaying != playback.Playing)
         {
             var width = ActualWidth > 0 ? ActualWidth : Width;
@@ -207,6 +232,51 @@ internal sealed class MusicControlPill : Grid, IDisposable
         }
     }
 
+    internal void SetTitleVisible(bool visible)
+    {
+        if (titleVisible == visible) return;
+        titleVisible = visible;
+        UpdateTitleMotion();
+    }
+
+    private void UpdateTitleMotion()
+    {
+        StopTitleMotion();
+        trackTitle.Width = animations ? double.NaN : titleViewport.Width;
+        trackTitle.TextTrimming = animations ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        trackTitle.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        titleViewport.Height = trackTitle.DesiredSize.Height;
+        titleClip.Rect = new(0, 0, titleViewport.Width, titleViewport.Height);
+
+        if (!animations || !IsLoaded || !titleVisible || !playback.Playing || disposed) return;
+        var overflow = trackTitle.DesiredSize.Width - titleViewport.Width;
+        if (overflow <= .5) return;
+
+        var travel = TimeSpan.FromSeconds(overflow / (32 * scale));
+        var pause = TimeSpan.FromSeconds(1);
+        var animation = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = new Duration(2 * travel + 2 * pause)
+        };
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = 0 });
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(travel), Value = -overflow });
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(travel + pause), Value = -overflow });
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(2 * travel + pause), Value = 0 });
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(2 * travel + 2 * pause), Value = 0 });
+        Storyboard.SetTarget(animation, titleOffset);
+        Storyboard.SetTargetProperty(animation, "X");
+        var motion = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
+        motion.Children.Add(animation);
+        titleMotion = motion;
+        motion.Begin();
+    }
+
+    private void StopTitleMotion()
+    {
+        titleMotion?.Stop();
+        titleMotion = null;
+    }
+
     private void ClipTrack(double width) => trackClip.Rect =
         new(0, 0, Math.Clamp(width - 3 * toggle.Button.Width - (2 * ControlsInset + TrackInset) * scale,
             0, (TrackWidth - TrackInset) * scale), ArtworkSize * scale);
@@ -219,7 +289,7 @@ internal sealed class MusicControlPill : Grid, IDisposable
         if (pauseIcon == playback.Playing) return;
         pauseIcon = playback.Playing;
         AutomationProperties.SetName(toggle.Button, playback.Playing ? "Pause" : "Play");
-        _ = toggle.Icon.SetAsync(playback.Playing ? "pause" : "play", true, 0xFFFFFFFF);
+        _ = toggle.Icon.SetAsync(playback.Playing ? "pause" : "play", true, controlColor);
     }
 
     private async Task UpdateArtworkAsync(byte[]? bytes)
@@ -291,6 +361,7 @@ internal sealed class MusicControlPill : Grid, IDisposable
         artworkDecode?.Cancel();
         music.Changed -= PlaybackChanged;
         layoutMotion?.Stop();
+        StopTitleMotion();
         ClearArtwork();
         artworkBytes = null;
         Glass.Dispose();

@@ -17,8 +17,8 @@ internal sealed class WindowsKeyHook : IDisposable
     private readonly WindowsKeyGesture gesture = new();
     private nint keyboardHook;
     private const nuint InjectionTag = 0x47444F43;
-    private const int LeftWindows = 0x5B, RightWindows = 0x5C, Space = 0x20;
-    private bool launcherChordActive, spaceHeld, suppressCurrentWindowsPress, snipKeyHeld, snipSessionActive;
+    private const int LeftWindows = 0x5B, RightWindows = 0x5C;
+    private bool suppressCurrentWindowsPress, snipKeyHeld, snipSessionActive;
     private bool capturedWindowsDown;
     private int capturedWindowsKey;
     private sealed record State(bool Suppress, bool Capture, uint Revision);
@@ -42,8 +42,6 @@ internal sealed class WindowsKeyHook : IDisposable
     public void ResetInputState()
     {
         gesture.Reset();
-        launcherChordActive = false;
-        spaceHeld = false;
         snipKeyHeld = false;
         snipSessionActive = false;
         consumedShortcutKeys.Clear();
@@ -133,11 +131,6 @@ internal sealed class WindowsKeyHook : IDisposable
                 suppressCurrentWindowsPress = suppressDockToggle;
                 pressRevision = current.Revision;
             }
-            if (!spaceHeld)
-            {
-                launcherChordActive = false;
-            }
-
             gesture.Process(
                 keyCode,
                 true);
@@ -156,59 +149,8 @@ internal sealed class WindowsKeyHook : IDisposable
                 data);
         }
 
-        if (keyCode == Space &&
-            down &&
-            winHeld)
-        {
-            if (spaceHeld)
-            {
-                return 1;
-            }
-
-            spaceHeld = true;
-            launcherChordActive = true;
-
-            gesture.Process(
-                keyCode,
-                true);
-
-            signal(true, pressRevision);
-
-            return 1;
-        }
-
-        if (keyCode == Space &&
-            !down)
-        {
-            var belongedToLauncher =
-                launcherChordActive;
-
-            spaceHeld = false;
-
-            gesture.Process(
-                keyCode,
-                false);
-
-            if (belongedToLauncher)
-            {
-                return 1;
-            }
-
-            return NativeMethods.CallNextHookEx(
-                keyboardHook,
-                code,
-                message,
-                data);
-        }
-
         if (isWindowsKey && !down)
         {
-            var wasLauncherShortcut =
-                launcherChordActive;
-
-            launcherChordActive = false;
-            spaceHeld = false;
-
             var bareWindows =
                 gesture.Process(
                     keyCode,
@@ -220,57 +162,13 @@ internal sealed class WindowsKeyHook : IDisposable
                 capturedWindowsDown = false;
                 capturedWindowsKey = 0;
 
-                if (bareWindows && !wasLauncherShortcut &&
+                if (bareWindows &&
                     !suppressCurrentWindowsPress && !suppressDockToggle)
                 {
                     signal(false, pressRevision);
                 }
 
                 return 1;
-            }
-
-            if (wasLauncherShortcut)
-            {
-                NativeMethods.Input[] inputs =
-                [
-                    new()
-                    {
-                        Type = 1,
-                        Key = 0xE8,
-                        ExtraInfo = InjectionTag
-                    },
-
-                    new()
-                    {
-                        Type = 1,
-                        Key = 0xE8,
-                        Flags = 2,
-                        ExtraInfo = InjectionTag
-                    },
-
-                    new()
-                    {
-                        Type = 1,
-                        Key = (ushort)key.Key,
-                        Flags = 3,
-                        ExtraInfo = InjectionTag
-                    }
-                ];
-
-                if (NativeMethods.SendInput(
-                        3,
-                        inputs,
-                        Marshal.SizeOf<NativeMethods.Input>())
-                    == 3)
-                {
-                    return 1;
-                }
-
-                return NativeMethods.CallNextHookEx(
-                    keyboardHook,
-                    code,
-                    message,
-                    data);
             }
 
             if (bareWindows)

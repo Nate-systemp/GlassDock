@@ -22,6 +22,7 @@ public sealed partial class SettingsWindow
 
     private void RefreshUtilitiesPage()
     {
+        if (closed) return;
         UtilitiesGrid.Children.Clear();
         UtilitiesGrid.RowDefinitions.Clear();
         const int columns = 3;
@@ -35,7 +36,9 @@ public sealed partial class SettingsWindow
             var definition = UtilityDefinition.All[i];
             var added = current.SelectedUtilities.Contains(definition.Kind);
             var filled = definition.Kind is UtilityKind.Brightness or UtilityKind.AirplaneMode or UtilityKind.NightLight or UtilityKind.BatterySaver or UtilityKind.Focus || added;
-            AddTile(i, definition.Name, definition.Icon, filled, added, definition.Available, settings =>
+            var available = definition.Available && (definition.Kind != UtilityKind.Battery || added ||
+                GlassDock.Windows.Desktop.SystemBatteryMonitor.Read().Present);
+            AddTile(i, definition.Name, definition.Icon, filled, added, available, settings =>
             {
                 var selected = settings.SelectedUtilities.Contains(definition.Kind)
                     ? settings.SelectedUtilities.Where(k => k != definition.Kind).ToArray()

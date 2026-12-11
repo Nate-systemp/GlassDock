@@ -13,7 +13,7 @@ internal sealed class LiquidGlassRim : IDisposable
     private (float Shine, float Intensity, float Opacity, float Top, float Bottom)? appliedGlowStops;
 
     public void Draw(CanvasDrawingSession drawing, CanvasGeometry geometry, Vector4 bounds,
-        float scale, LiquidGlassMaterial material, bool dockSurface = false, float strokeScale = 1)
+        float scale, LiquidGlassMaterial material, bool dockSurface = false, float strokeScale = 1, bool highlights = true)
     {
         var rimStops = (material.HighlightPosition, material.HighlightSoftness, material.HighlightSpread,
             material.SpecularFalloff, material.TopLight, material.BottomLight);
@@ -38,9 +38,10 @@ internal sealed class LiquidGlassRim : IDisposable
         var origin = new Vector2(bounds.X, bounds.Y);
         brush.StartPoint = (origin + gradient.Start) * scale;
         brush.EndPoint = (origin + gradient.End) * scale;
-        brush.Opacity = Math.Clamp(material.SpecularIntensity * 2.4f, 0, 1);
+        var intensity = highlights ? material.SpecularIntensity : 0;
+        brush.Opacity = Math.Clamp(intensity * 2.4f, 0, 1);
         drawing.Antialiasing = CanvasAntialiasing.Antialiased;
-        DrawDockLight(drawing, geometry, bounds, scale, material);
+        DrawDockLight(drawing, geometry, bounds, scale, material, intensity);
         if (dockSurface) brush.Opacity *= .55f;
         brush.Opacity *= material.SurfaceOpacity;
         if (material.InnerGlint > 0)
@@ -60,12 +61,13 @@ internal sealed class LiquidGlassRim : IDisposable
 
     private CanvasLinearGradientBrush? glow;
 
-    private void DrawDockLight(CanvasDrawingSession drawing, CanvasGeometry geometry, Vector4 bounds, float scale, LiquidGlassMaterial material)
+    private void DrawDockLight(CanvasDrawingSession drawing, CanvasGeometry geometry, Vector4 bounds, float scale,
+        LiquidGlassMaterial material, float intensity)
     {
         static CanvasGradientStop Stop(float at, byte alpha) =>
             new() { Position = at, Color = global::Windows.UI.Color.FromArgb(alpha, 255, 255, 255) };
-        byte Alpha(float value) => (byte)Math.Clamp(value * material.InnerShine * material.SpecularIntensity / .16f * material.SurfaceOpacity, 0, 255);
-        var glowStops = (material.InnerShine, material.SpecularIntensity, material.SurfaceOpacity, material.TopLight, material.BottomLight);
+        byte Alpha(float value) => (byte)Math.Clamp(value * material.InnerShine * intensity / .16f * material.SurfaceOpacity, 0, 255);
+        var glowStops = (material.InnerShine, intensity, material.SurfaceOpacity, material.TopLight, material.BottomLight);
         if (glow is null || appliedGlowStops != glowStops)
         {
             glow?.Dispose();

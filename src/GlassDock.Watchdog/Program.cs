@@ -29,8 +29,10 @@ using var emergency = new EventWaitHandle(false, EventResetMode.ManualReset, Tas
 try
 {
     using var parent = Process.GetProcessById(parentId);
+    int sessionId;
+    using (var self = Process.GetCurrentProcess()) sessionId = self.SessionId;
     if (parent.StartTime.ToUniversalTime().Ticks != startTicks ||
-        parent.SessionId != Process.GetCurrentProcess().SessionId ||
+        parent.SessionId != sessionId ||
         !string.Equals(parent.ProcessName, "GlassDock.App", StringComparison.OrdinalIgnoreCase))
         throw new InvalidOperationException("Parent identity does not match the Doky application.");
 

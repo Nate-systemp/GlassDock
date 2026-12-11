@@ -5,7 +5,7 @@ Phase 0 is verified. Phase 1 material laboratory is implemented and visually ins
 - PHASE 1 → Glass visual laboratory
 - PHASE 2 → Home indicator
 - PHASE 3 → Expandable dock
-- PHASE 4 → Glass Home launcher
+- PHASE 4 → Reserved
 - PHASE 5 → Application discovery & launching
 - PHASE 6 → Windows key integration
 - PHASE 7 → Running-app/taskbar behavior
@@ -39,7 +39,4 @@ Implemented: primary-monitor floating pill, expanded glass dock, placeholder ico
 
 Local checks cover launch, material rendering, expansion/collapse, laboratory regression and recovery after normal exit, parent failure, helper failure and lease expiry. See docs/PHASE_2_3_VALIDATION.md for evidence and limits.
 
-Later authorized follow-ups already implemented running-app discovery, real launching, and Glass Home application/Settings search. Stop before further launcher features, multi-monitor dock movement, licensing, updater or automatic startup.
-
-## Separately authorized Glass Home search follow-up (2026-09-15)
-The current user request authorizes functional search in the already-working Compact/Expanded Home: installed applications and Windows Settings only, cached discovery, icons, ranked matching, keyboard selection, and launching. This narrow authorization supersedes the earlier discovery stop for these features only. Preserve the existing Home interaction, dock, previews, hotkeys, recovery and laboratory. Stop before pinned launcher content, recent files, power menu, Task View, and web search. Implementation and validation limits are recorded in docs/GLASS_HOME_SEARCH.md; this does not declare the entire launcher or shell roadmap complete.
+Later authorized follow-ups already implemented running-app discovery and app launching from the dock. Stop before further launcher features, multi-monitor dock movement, licensing, updater or automatic startup.

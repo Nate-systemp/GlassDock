@@ -38,7 +38,7 @@ public sealed class UtilityTests
     [InlineData(1)] [InlineData(1.25)] [InlineData(1.5)] [InlineData(2)]
     public void Independent_circles_remain_on_row_with_gap_and_equal_diameter(double dpi)
     {
-        var dock = new HomeCardRect(120 * dpi, 80 * dpi, 600 * dpi, 68 * dpi);
+        var dock = new DockSurfaceRect(120 * dpi, 80 * dpi, 600 * dpi, 68 * dpi);
         var first = UtilityPlacement.Beside(dock, 12 * dpi);
         var second = UtilityPlacement.Beside(dock, 12 * dpi, 1);
         Assert.Equal(12 * dpi, first.X - dock.X - dock.Width);

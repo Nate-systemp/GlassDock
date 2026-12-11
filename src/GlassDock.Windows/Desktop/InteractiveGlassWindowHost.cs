@@ -19,6 +19,8 @@ public sealed class InteractiveGlassWindowHost : IDisposable
     public int MinimumWidthDips { get; set; }
     public int MinimumHeightDips { get; set; }
     public bool HostBackdropAvailable { get; private set; }
+    public bool TrySetLayeredOpacity(byte opacity) => !disposed && UseDockLayeredTransparency &&
+        NativeMethods.SetLayeredWindowAttributes(hwnd, 0, opacity, 2);
     public bool ActivateForUserInput() => !disposed && SetForegroundWindow(hwnd);
     public bool HasForegroundOrOwner(nint owner) => !disposed && (GetForegroundWindow() == hwnd || GetForegroundWindow() == owner);
     public bool IsScreenshotForeground() => !disposed && IsScreenshotWindow(GetForegroundWindow());
@@ -83,8 +85,7 @@ public sealed class InteractiveGlassWindowHost : IDisposable
             exStyle |= 0x00080000L;
 
         NativeMethods.SetWindowLongPtr(hwnd, -20, (nint)exStyle);
-        if (UseDockLayeredTransparency &&
-            !NativeMethods.SetLayeredWindowAttributes(hwnd, 0, 255, 2))
+        if (UseDockLayeredTransparency && !TrySetLayeredOpacity(255))
         {
             throw new Win32Exception(
                 "Failed to configure the Doky layered desktop client.");
@@ -120,7 +121,7 @@ public sealed class InteractiveGlassWindowHost : IDisposable
                 0))
         {
             throw new InvalidOperationException(
-                "Cannot attach Glass Home transparency handling.");
+                "Cannot attach window transparency handling.");
         }
 
         configured = true;
@@ -185,7 +186,7 @@ public sealed class InteractiveGlassWindowHost : IDisposable
 
         if (emptyRegion == 0)
             throw new InvalidOperationException(
-                "Cannot create Glass Home DWM region.");
+                "Cannot create window DWM region.");
 
         try
         {

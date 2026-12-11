@@ -9,10 +9,10 @@ public sealed class GlassDockSettingsStoreTests
 {
     [Theory]
     [InlineData(0, DockAppearanceMode.Dark)]
-    [InlineData(1, DockAppearanceMode.Light)]
+    [InlineData(1, DockAppearanceMode.Frosted)]
     [InlineData(2, DockAppearanceMode.Frosted)]
     [InlineData(4, DockAppearanceMode.Clear)]
-    public async Task Supported_saved_modes_keep_their_identity_and_visual_controls(int value, DockAppearanceMode expected)
+    public async Task Saved_modes_resolve_to_supported_choices_and_keep_visual_controls(int value, DockAppearanceMode expected)
     {
         using var location = new TemporarySettingsDirectory();
         var store = location.CreateStore();
@@ -130,7 +130,6 @@ public sealed class GlassDockSettingsStoreTests
     }
 
     [Theory]
-    [InlineData(DockAppearanceMode.Light)]
     [InlineData(DockAppearanceMode.Dark)]
     [InlineData(DockAppearanceMode.Frosted)]
     [InlineData(DockAppearanceMode.Clear)]

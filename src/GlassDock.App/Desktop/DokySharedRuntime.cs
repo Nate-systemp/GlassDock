@@ -17,6 +17,7 @@ internal sealed class DokySharedRuntime : IDisposable
     public GlassDock.Windows.Desktop.DndUtilityService DoNotDisturb { get; } = new();
     public GlassDock.Windows.Desktop.MasterVolumeService Volume { get; } = new();
     public GlassDock.Windows.Desktop.BrightnessService Brightness { get; } = new();
+    public SystemBatteryMonitor Battery { get; } = new();
     public MusicSessionService? Music { get; private set; }
     public WindowsToastBadgeProvider WindowsToastBadges { get; } = new();
     public BadgeCoordinator Badges { get; }
@@ -64,6 +65,7 @@ internal sealed class DokySharedRuntime : IDisposable
         DoNotDisturb.Dispose();
         Volume.Dispose();
         Brightness.Dispose();
+        Battery.Dispose();
         Music?.Dispose();
         Music = null;
         Badges.Dispose();

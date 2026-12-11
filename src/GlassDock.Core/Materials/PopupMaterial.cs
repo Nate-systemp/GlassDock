@@ -23,22 +23,6 @@ public static class PopupMaterial
     public const float LiquidBackdropExposure = 0f;
     public static LiquidGlassMaterial PopupOptics(LiquidGlassMaterial dockOptics) =>
         (dockOptics with { SpecularIntensity = .26f }).Normalize();
-    public static GlassMaterial ForDashboardCard(GlassMaterial material, DockAppearanceMode mode) =>
-        mode.GlassStyle() is null ? material : material with
-        {
-            ShadowOpacity = material.ShadowOpacity * .15,
-            ShadowBlur = material.ShadowBlur * .40,
-            ShadowOffset = material.ShadowOffset * .25
-        };
-
-    public static double DashboardContrast(DockAppearanceMode mode, double opacity) =>
-        (mode switch
-        {
-            DockAppearanceMode.Frosted => .16,
-            DockAppearanceMode.Clear => .08,
-            _ => 1
-        }) * (mode.GlassStyle() is null ? 1 : Math.Clamp(opacity, 0, 1));
-
     public static GlassMaterial CreateForPopup(
         DockAppearanceSettings appearance, DockAppearanceMode mode)
     {

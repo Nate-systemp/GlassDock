@@ -20,7 +20,7 @@ outstanding message and retains only the latest intent.
 Bare Win is recognized on release so Win+E/R/D/L/I/Tab/arrows remain chords. Key
 state comes from the recognizer during the callback (GetAsyncKeyState is used
 only once when installing a hook). Bare Win toggles the existing dock transition;
-Win+Space toggles the existing Home window; Ctrl+Alt+Space and Ctrl+Alt+F12 retain
+Windows handles Win+Space for input switching. Ctrl+Alt+Space and Ctrl+Alt+F12 retain
 their registered actions. No UI or IO runs in the shared hook callback.
 
 Normal startup only runs an existing `Doky Input Helper` scheduled task. If absent,
@@ -48,7 +48,7 @@ git diff --check passed. The solution now includes InputHelper explicitly, fixin
 the previous Release-build mapping to its Debug output.
 
 The user confirmed rapid bare-Win dock toggling, elevated Task Manager focus,
-Win+E/R and Doky Win+Space work without the reported lag/Start flash. Normal exit
+Win+E/R and Windows input switching work without the reported lag/Start flash. Normal exit
 stopped app/helper/watchdog and restored the taskbar in the preceding run. The
 final Debug run has exactly one helper; two bounded observations showed about
 31 MB working set and 0.31 seconds accumulated helper CPU. This is not a long-term

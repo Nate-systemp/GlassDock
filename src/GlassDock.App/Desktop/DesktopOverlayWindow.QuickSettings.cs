@@ -1,6 +1,7 @@
 using System.Numerics;
 using GlassDock.App.Controls;
 using GlassDock.App.Rendering;
+using GlassDock.Core.Desktop;
 using GlassDock.Core.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,12 +10,19 @@ namespace GlassDock.App.Desktop;
 
 public sealed partial class DesktopOverlayWindow
 {
+    private const double GridButtonSize = 36;
+    private const double UtilityRightInset = 16;
+    private const double BatteryStatusGap = 8;
+    private const double BatteryStatusWidth = GridButtonSize * UtilityButton.BatteryWidthRatio;
     private QuickSettingsGridButton? quickSettingsButton;
     private QuickSettingsPanel? quickSettingsPanel;
     private UtilityPopupWindow? quickSettingsWindow;
     private UtilityKind? quickSettingsList;
     private bool switchingQuickSettingsList;
     private bool GridUtilities => settingsSession.Current.UtilityDisplayMode == UtilityDisplayMode.Grid;
+    private double UtilitySideReservation => (GridUtilities ? 128 : 2 * UtilityRightInset) +
+        (settingsSession.Current.SelectedUtilities.Contains(UtilityKind.Battery)
+            ? 2 * (BatteryStatusWidth + BatteryStatusGap) : 0);
     internal bool IsQuickSettingsOpen => quickSettingsWindow?.IsOpen == true;
     internal event EventHandler? QuickSettingsVisibilityChanged;
     internal Func<UtilityHudValue>? ReadQuickSettingsBrightness { get; set; }
@@ -34,7 +42,8 @@ public sealed partial class DesktopOverlayWindow
         }
         foreach (var button in utilityButtons.Values)
         {
-            button.Visibility = GridUtilities ? Visibility.Collapsed : Visibility.Visible;
+            var battery = button.Definition.Kind == UtilityKind.Battery;
+            button.Visibility = GridUtilities && !battery ? Visibility.Collapsed : Visibility.Visible;
             if (GridUtilities) button.Glass.Active = false;
         }
     }
@@ -50,18 +59,45 @@ public sealed partial class DesktopOverlayWindow
         return button;
     }
 
-    private void PositionQuickSettingsButton(bool visible)
+    private double PositionCornerUtilities(bool visible, DockSurfaceRect dock, double rightEdge)
+    {
+        var expanded = state.State == DockState.Expanded;
+        var height = expanded ? dock.Height : ExpandedDockHeight;
+        var y = dock.Y + (height - GridButtonSize) / 2;
+        if (expanded) y = Math.Clamp(y, 0, Math.Max(0, root.ActualHeight - GridButtonSize));
+
+        if (GridUtilities)
+        {
+            PositionQuickSettingsButton(visible, Math.Max(0, rightEdge - GridButtonSize), y);
+            rightEdge -= GridButtonSize + BatteryStatusGap;
+        }
+        if (!utilityButtons.TryGetValue(UtilityKind.Battery, out var battery)) return rightEdge;
+
+        battery.IsHitTestVisible = visible && expanded;
+        if (!visible) return rightEdge;
+
+        var x = Math.Max(0, rightEdge - BatteryStatusWidth);
+        battery.Configure(GridButtonSize, UtilityGlyphSize, settingsSession.Current.UtilityTheme,
+            settingsSession.Current.DockAppearanceMode, BatteryStatusWidth);
+        Canvas.SetLeft(battery, x);
+        Canvas.SetTop(battery, y);
+        battery.Glass.Bounds = new((float)x, (float)y, (float)battery.Width, (float)GridButtonSize);
+        return Math.Max(0, x - BatteryStatusGap);
+    }
+
+    private void PositionQuickSettingsButton(bool visible, double x, double y)
     {
         if (quickSettingsButton is not { } button) return;
         button.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        button.IsHitTestVisible = visible && state.State == GlassDock.Core.Desktop.DockState.Expanded;
-        if (!visible) { CloseQuickSettings(immediate: true); button.Glass.Active = false; return; }
-        var top = root.ActualHeight - surface.Margin.Bottom - surface.ActualHeight;
-        var dockHeight = Math.Max(0, Math.Min(surface.ActualHeight, root.ActualHeight - top));
-        var x = Math.Max(0, root.ActualWidth - 16 - 36);
-        var y = Math.Clamp(top + (dockHeight - 36) / 2, 0, Math.Max(0, root.ActualHeight - 36));
+        button.IsHitTestVisible = visible && state.State == DockState.Expanded;
+        if (!visible)
+        {
+            CloseQuickSettings(immediate: true);
+            button.Glass.Active = false;
+            return;
+        }
         Canvas.SetLeft(button, x); Canvas.SetTop(button, y);
-        button.Glass.Bounds = new((float)x, (float)y, 36, 36);
+        button.Glass.Bounds = new((float)x, (float)y, (float)GridButtonSize, (float)GridButtonSize);
         button.Configure(settingsSession.Current.DockAppearanceMode, settingsSession.Current.UtilityTheme, liquidGlass.BackdropMaterial,
             liquidGlass.Material, settingsSession.Current.ClearCircularHighlightsEnabled);
         button.Glass.Active = settingsSession.Current.DockAppearanceMode.GlassStyle() is not null && (Application.Current as App)?.BasicRendering != true;
@@ -85,11 +121,15 @@ public sealed partial class DesktopOverlayWindow
         try
         {
             SynchronizeUtilities(prepareGrid: true);
-            foreach (var kind in QuickSettingsPanel.CircleOrder)
-                if (utilityButtons.TryGetValue(kind, out var button)) { utilityArea.Children.Remove(button); button.Visibility = Visibility.Visible; }
+            foreach (var button in utilityButtons.Values)
+            {
+                if (button.Definition.Kind == UtilityKind.Battery) continue;
+                utilityArea.Children.Remove(button);
+                button.Visibility = Visibility.Visible;
+            }
             var panel = new QuickSettingsPanel(utilityButtons, settingsSession.Current.SelectedUtilities,
                 settingsSession.Current.DockAppearanceMode, settingsSession.Current.UtilityTheme, ExpandedDockHeight,
-                settingsSession.Appearance.IconSize * DockScale, (float)DockScale,
+                UtilityGlyphSize, (float)DockScale,
                 () => utilityVolume is { } audio ? UtilityHudValue.Volume(audio.State) : new(0, false, "speaker-x", "Audio unavailable"),
                 level => utilityVolume?.SetVolume(level),
                 () => ReadQuickSettingsBrightness?.Invoke() ?? new(0, false, "sun", "Brightness unavailable"),
@@ -154,14 +194,15 @@ public sealed partial class DesktopOverlayWindow
         DismissWifiSettingsOnly();
         DismissBluetoothSettingsOnly();
         brightnessSelector?.Hide();
-        foreach (var button in utilityButtons.Values)
+        foreach (var kind in utilityButtons.Keys.Where(kind => kind != UtilityKind.Battery).ToArray())
         {
+            var button = utilityButtons[kind];
             button.Glass.Active = false;
             utilityArea.Children.Remove(button);
             button.Dispose();
+            utilityButtons.Remove(kind);
+            utilityOffsets.Remove(kind);
         }
-        utilityButtons.Clear();
-        utilityOffsets.Clear();
     }
 
     private void CloseQuickSettings(bool immediate = false)

@@ -16,6 +16,8 @@ internal sealed class UtilityGlassSurface : IDisposable
     private LiquidGlassMaterial material = new();
     private GlassMaterial backdrop = new();
     private GlassMaterial? appliedBackdrop;
+    private GlassMaterial? resolvedBackdropSource, resolvedBackdrop;
+    private float? resolvedBackdropScale;
     private DockAppearanceMode mode;
     private ArithmeticCompositeEffect? materialEffect;
     private GaussianBlurEffect? baseBlur, materialBlur;
@@ -40,7 +42,7 @@ internal sealed class UtilityGlassSurface : IDisposable
     {
         if (UseDockMaterial && mode is DockAppearanceMode.Frosted) return;
         rim.Draw(drawing, shape, new(0, 0, diameter / dpi, height / dpi), dpi,
-            highlights ? material : material with { SpecularIntensity = 0 }, dockSurface: true, strokeScale: layoutScale);
+            material, dockSurface: true, strokeScale: layoutScale, highlights: highlights);
     };
 
     public void Configure(DockAppearanceMode mode, GlassMaterial backdrop, LiquidGlassMaterial optics, bool highlights, float layoutScale)
@@ -81,8 +83,16 @@ internal sealed class UtilityGlassSurface : IDisposable
             }
             else
             {
-                var physical = UseDockMaterial ? RefractionLayer.ForNativeBackend(backdrop)
-                    : backdrop with { BlurAmount = backdrop.BlurAmount * scale };
+                // Native dock material does not depend on rasterization scale.
+                float? physicalScale = UseDockMaterial ? null : scale;
+                if (resolvedBackdrop is null || resolvedBackdropSource != backdrop || resolvedBackdropScale != physicalScale)
+                {
+                    resolvedBackdrop = physicalScale is { } factor ? backdrop with { BlurAmount = backdrop.BlurAmount * factor }
+                        : RefractionLayer.ForNativeBackend(backdrop);
+                    resolvedBackdropSource = backdrop;
+                    resolvedBackdropScale = physicalScale;
+                }
+                var physical = resolvedBackdrop;
                 if (materialEffect is null || physical != appliedBackdrop)
                 {
                     materialEffect?.Dispose();
@@ -121,6 +131,7 @@ internal sealed class UtilityGlassSurface : IDisposable
         shader?.Dispose(); shader = null; previous = null;
         blur?.Dispose(); blur = null;
         materialEffect?.Dispose(); materialEffect = null; appliedBackdrop = null;
+        resolvedBackdropSource = resolvedBackdrop = null;
         baseBlur = materialBlur = null;
     }
 

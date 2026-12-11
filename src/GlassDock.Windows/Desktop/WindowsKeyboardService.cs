@@ -17,7 +17,7 @@ public sealed class WindowsKeyboardService : IKeyboardService
     private WindowsKeyHook? hook;
     private readonly UtilityKeyInput? utilityKeys;
     private Func<uint, bool>? volumeKeyHandler;
-    private bool suppressDockToggle, captureBareWindowsKey, disposed;
+    private bool suppressDockToggle, disposed;
     private uint revision;
     private readonly InputSignalMailbox signals = new();
     private readonly InputLifecycleRecoveryGate lifecycleGate = new();
@@ -33,11 +33,6 @@ public sealed class WindowsKeyboardService : IKeyboardService
     private const uint DisplayStateOn = 1;
     private static readonly Guid ConsoleDisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47");
 
-    public bool CaptureBareWindowsKey
-    {
-        get => captureBareWindowsKey;
-        set => captureBareWindowsKey = value;
-    }
     public bool SuppressDockToggle
     {
         get => suppressDockToggle;
@@ -56,7 +51,6 @@ public sealed class WindowsKeyboardService : IKeyboardService
     public event EventHandler? HomeRequested;
     public event Action<int>? DockShortcutRequested;
     public event EventHandler? BareWindowsRequested;
-    public event EventHandler? LauncherRequested;
     public event EventHandler? RecoveryRequested;
     public event EventHandler? SnippingRequested;
     public event EventHandler? SnippingCanceled;
@@ -273,8 +267,7 @@ public sealed class WindowsKeyboardService : IKeyboardService
             var signal = signals.Take(Environment.TickCount64);
             if (!disposed && signal is not null && signal.Revision == revision && !suppressDockToggle)
             {
-                if (signal.Launcher) LauncherRequested?.Invoke(this, EventArgs.Empty);
-                else BareWindowsRequested?.Invoke(this, EventArgs.Empty);
+                if (!signal.Launcher) BareWindowsRequested?.Invoke(this, EventArgs.Empty);
             }
             return 0;
         }

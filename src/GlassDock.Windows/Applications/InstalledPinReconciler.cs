@@ -12,17 +12,20 @@ internal sealed record InstalledPinRegistration(
     string? DisplayName = null, string? UninstallerPath = null)
 {
     internal bool Matches(string executable, string? pinnedName = null) =>
+        Matches(executable, Path.GetDirectoryName(executable), pinnedName);
+
+    internal bool Matches(string executable, string? directory, string? pinnedName) =>
         string.Equals(ExecutablePath, executable, StringComparison.OrdinalIgnoreCase) ||
         (!string.IsNullOrEmpty(InstallLocation) &&
-         SameDirectory(Path.GetDirectoryName(executable), InstallLocation)) ||
+         SameDirectory(directory, InstallLocation)) ||
         (!string.IsNullOrWhiteSpace(UninstallerPath) &&
-         SameDirectory(Path.GetDirectoryName(executable), Path.GetDirectoryName(UninstallerPath)) &&
+         SameDirectory(directory, Path.GetDirectoryName(UninstallerPath)) &&
          SameProductName(pinnedName, DisplayName));
 
     private static bool SameDirectory(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) && !string.IsNullOrWhiteSpace(second) &&
-        string.Equals(Path.TrimEndingDirectorySeparator(first),
-            Path.TrimEndingDirectorySeparator(second), StringComparison.OrdinalIgnoreCase);
+        Path.TrimEndingDirectorySeparator(first.AsSpan()).Equals(
+            Path.TrimEndingDirectorySeparator(second.AsSpan()), StringComparison.OrdinalIgnoreCase);
 
     private static bool SameProductName(string? first, string? second)
     {
@@ -64,14 +67,30 @@ internal sealed class InstalledPinReconciler
             var executable = Executable(pin, evidence);
             if (executable is null) { missingSince.Remove(id); continue; }
             var availability = PinTargetProbe.Check(executable, new(null, null));
-            var matches = snapshot.Registrations.Where(entry => entry.Matches(executable, pin.Name)).ToArray();
-            var match = matches.Length == 1 ? matches[0] : null;
+            var directory = Path.GetDirectoryName(executable);
+            evidence.TryGetValue(id, out var old);
+            var previousRegistrationPresent = false;
+            InstalledPinRegistration? match = null;
+            var ambiguous = false;
+            for (var i = 0; i < snapshot.Registrations.Count; i++)
+            {
+                var entry = snapshot.Registrations[i];
+                if (entry.Id == old?.RegistrationId) previousRegistrationPresent = true;
+                if (!entry.Matches(executable, directory, pin.Name)) continue;
+                if (match is not null)
+                {
+                    // Ambiguous registrations cannot establish evidence or confirm removal.
+                    ambiguous = true;
+                    break;
+                }
+                match = entry;
+            }
+            if (ambiguous) { missingSince.Remove(id); continue; }
             if (availability == PinTargetAvailability.Available && match is { MsiRemoved: false })
                 evidence[id] = new(match.Id, executable);
 
-            var registrationGone = evidence.TryGetValue(id, out var old) &&
-                string.Equals(old.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase) &&
-                !snapshot.Registrations.Any(entry => entry.Id == old.RegistrationId) && matches.Length == 0;
+            var registrationGone = match is null && !previousRegistrationPresent && old is not null &&
+                string.Equals(old.ExecutablePath, executable, StringComparison.OrdinalIgnoreCase);
             var confirmed = availability == PinTargetAvailability.Unavailable &&
                 (registrationGone || match is { MsiRemoved: true });
             if (!confirmed) { missingSince.Remove(id); continue; }
@@ -125,6 +144,7 @@ internal sealed class InstalledPinReconciler
     {
         const string branch = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
         var entries = new List<InstalledPinRegistration>();
+        var seen = new HashSet<(RegistryHive Hive, string Name, string? Executable, string? Location)>();
         try
         {
             foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
@@ -146,11 +166,14 @@ internal sealed class InstalledPinReconciler
                     var product = Regex.Match(command, @"(?i)\bmsiexec(?:\.exe)?\b.*?(\{[0-9a-f-]{36}\})");
                     var msiRemoved = product.Success && Guid.TryParse(product.Groups[1].Value, out var code) &&
                         MsiQueryProductState(code.ToString("B").ToUpperInvariant()) == -1;
+                    // The legacy identity uses the first name segment, even for subkeys containing '/'.
+                    var slash = name.IndexOf('/');
+                    if (!seen.Add((hive, slash < 0 ? name : name[..slash], icon, location))) continue;
                     entries.Add(new($"{hive}/{view}/{name}", icon, location, msiRemoved,
                         displayName, uninstallExecutable));
                 }
             }
-            return new(true, entries.DistinctBy(e => (e.Id.Split('/')[0], e.Id.Split('/')[2], e.ExecutablePath, e.InstallLocation)).ToArray());
+            return new(true, entries.ToArray());
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException or ArgumentException or NotSupportedException)
         { return new(false, []); }

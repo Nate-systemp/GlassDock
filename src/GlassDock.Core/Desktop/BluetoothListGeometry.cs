@@ -2,7 +2,7 @@ namespace GlassDock.Core.Desktop;
 
 public static class BluetoothListGeometry
 {
-    public const double RowHeight = 48;
+    public const double RowHeight = 36;
     public const int VisibleRows = 5;
 
     public static double ViewportHeight(int count, double availableHeight) =>

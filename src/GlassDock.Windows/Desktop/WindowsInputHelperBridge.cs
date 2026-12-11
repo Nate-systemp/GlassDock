@@ -309,9 +309,15 @@ internal sealed class WindowsInputHelperBridge : IDisposable
         {
             using SafeFileHandle handle = File.OpenHandle(file, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            var resolved = new StringBuilder(32768);
-            uint size = GetFinalPathNameByHandleW(handle, resolved, (uint)resolved.Capacity, 0);
-            return size is > 0 and < 32768 ? resolved.ToString() : null;
+            const int maximumCapacity = 32768;
+            var resolved = new StringBuilder(260);
+            var size = GetFinalPathNameByHandleW(handle, resolved, (uint)resolved.Capacity, 0);
+            if (size >= resolved.Capacity && size <= maximumCapacity)
+            {
+                resolved.EnsureCapacity((int)size);
+                size = GetFinalPathNameByHandleW(handle, resolved, (uint)resolved.Capacity, 0);
+            }
+            return size is > 0 and < maximumCapacity && size < resolved.Capacity ? resolved.ToString() : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

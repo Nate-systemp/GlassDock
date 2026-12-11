@@ -48,7 +48,7 @@ public sealed partial class DesktopOverlayWindow
     }
 
     private void ConfigureMusicPill(DockAppearanceMode appearance) =>
-        musicPill?.Configure(MusicScale, settingsSession.Current.UtilityTheme, appearance, Appearance.IconSize);
+        musicPill?.Configure(MusicScale, settingsSession.Current.UtilityTheme, appearance);
 
     private bool IsPointerOverMusicPill(double x, double y)
     {
@@ -57,9 +57,10 @@ public sealed partial class DesktopOverlayWindow
         return x >= bounds.X && x < bounds.X + bounds.Z && y >= bounds.Y && y < bounds.Y + bounds.W;
     }
 
-    private void PositionMusicPill(bool visible, HomeCardRect dock, double gap)
+    private void PositionMusicPill(bool visible, DockSurfaceRect dock, double gap)
     {
         if (musicPill is not { } pill) return;
+        pill.SetTitleVisible(visible);
         var glass = pill.Glass;
         pill.IsHitTestVisible = visible && state.State == DockState.Expanded;
         if (!visible)

@@ -39,9 +39,6 @@ internal sealed class DevelopmentWindow : Window
         var restore = new Button { Content = "Restore Windows taskbar now" };
         restore.Click += (_, _) => dock.RestoreTaskbar();
         panel.Children.Add(restore);
-        var home = new Button { Content = "Test Glass Home event" };
-        home.Click += (_, _) => dock.ShowHome();
-        panel.Children.Add(home);
         var lab = new Button { Content = "Open Glass Material Laboratory" };
         lab.Click += (_, _) => dock.ShowLab();
         panel.Children.Add(lab);

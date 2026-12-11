@@ -151,7 +151,7 @@ internal sealed class BluetoothDevicePanel : StackPanel, IUtilityPanel
             VerticalAlignment = VerticalAlignment.Center };
         var connection = new TextBlock { FontSize = 10.5, Opacity = .7, MaxWidth = 112,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        var face = new Grid { Padding = new(10, 5, 16, 5), ColumnSpacing = 6, Height = BluetoothListGeometry.RowHeight };
+        var face = new Grid { Padding = new(10, 3, 16, 3), ColumnSpacing = 6, Height = BluetoothListGeometry.RowHeight };
         foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
             face.ColumnDefinitions.Add(new() { Width = width });
         Grid.SetColumn(name, 1); Grid.SetColumn(battery, 2); Grid.SetColumn(connection, 3);

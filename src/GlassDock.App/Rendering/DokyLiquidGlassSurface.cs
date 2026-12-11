@@ -52,7 +52,12 @@ internal sealed class DokyLiquidGlassSurface : IDisposable
     private bool lensMerge, clearActive;
     private IReadOnlyList<UtilityGlassSurface> utilities = Array.Empty<UtilityGlassSurface>();
     private bool UtilitiesActive => utilities.Any(u => u.Active);
-    public void SetUtilities(IReadOnlyList<UtilityGlassSurface> value) { utilities = value; QueueDraw(); }
+    public void SetUtilities(IReadOnlyList<UtilityGlassSurface> value)
+    {
+        if (disposed) return;
+        utilities = value;
+        QueueDraw();
+    }
     private DockAppearanceMode appearanceMode;
     private GlassMaterial dockMaterial = new();
     public GlassMaterial BackdropMaterial => dockMaterial;
@@ -309,6 +314,7 @@ internal sealed class DokyLiquidGlassSurface : IDisposable
     });
     private void QueueDraw(bool visualChanged = true)
     {
+        if (!enabled || disposed) return;
         if (visualChanged)
         {
             if (!visualDrawGate.Request(true)) return;
@@ -402,8 +408,9 @@ internal sealed class DokyLiquidGlassSurface : IDisposable
                 setNativeSuppressed(true);
             }
             if (paintDock is not null) DrawLens(geometry);
-            foreach (var utility in utilities)
-                utility.Draw(device!, bitmap, origin, new(placement.MonitorWidth, placement.MonitorHeight), scale);
+            var targets = utilities;
+            for (var i = 0; i < targets.Count; i++)
+                targets[i].Draw(device!, bitmap, origin, new(placement.MonitorWidth, placement.MonitorHeight), scale);
             shader.Source1 = null;
             SetStatus(clearActive ? "Liquid active · GPU desktop refraction"
                 : "Liquid drag lens active · GPU dock refraction");
@@ -434,9 +441,9 @@ internal sealed class DokyLiquidGlassSurface : IDisposable
 
     private void DrawRim(CanvasDrawingSession drawing, CanvasGeometry geometry)
     {
-        rim.Draw(drawing, geometry, dock, scale,
-            popupTarget is not null || CircularHighlightsEnabled ? Material : Material with { SpecularIntensity = 0 },
-            dockSurface: popupTarget is null, strokeScale: popupTarget is null ? DockLayoutScale : PopupRimStrokeScale);
+        rim.Draw(drawing, geometry, dock, scale, Material,
+            dockSurface: popupTarget is null, strokeScale: popupTarget is null ? DockLayoutScale : PopupRimStrokeScale,
+            highlights: popupTarget is not null || CircularHighlightsEnabled);
     }
 
     private void DrawLens(CanvasGeometry geometry)
@@ -555,5 +562,8 @@ internal sealed class DokyLiquidGlassSurface : IDisposable
             inputDesktop.Dispose(); inputDesktop = null;
         }
         Stop();
+        utilities = Array.Empty<UtilityGlassSurface>();
+        paintDock = null;
+        StatusChanged = null;
     }
 }

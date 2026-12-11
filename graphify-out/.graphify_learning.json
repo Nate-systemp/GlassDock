@@ -1,5 +1,38 @@
 {
-  "generated_at": "2026-11-18T14:02:55.829590+00:00",
-  "nodes": {},
+  "generated_at": "2026-11-24T05:15:25.944347+00:00",
+  "nodes": {
+    "GlassDock.Core_Desktop::fullscreenpolicy_glassdock_core_desktop_fullscreenpolicy": {
+      "code_fingerprint": "",
+      "label": "FullscreenPolicy",
+      "last": "2026-11-18T14:11:03.262949+00:00",
+      "provenance": [
+        {
+          "date": "2026-11-18T14:11:03.262949+00:00",
+          "outcome": "useful",
+          "q": "Why does adjusting sound or brightness in fullscreen reveal the main dock and utilities?"
+        }
+      ],
+      "score": 0.878064398,
+      "source_file": "FullscreenPolicy.cs",
+      "status": "tentative",
+      "uses": 1
+    },
+    "GlassDock.Windows_Desktop::windowsoverlaymanager_glassdock_windows_desktop_windowsoverlaymanager": {
+      "code_fingerprint": "",
+      "label": "WindowsOverlayManager",
+      "last": "2026-11-18T14:11:03.262949+00:00",
+      "provenance": [
+        {
+          "date": "2026-11-18T14:11:03.262949+00:00",
+          "outcome": "useful",
+          "q": "Why does adjusting sound or brightness in fullscreen reveal the main dock and utilities?"
+        }
+      ],
+      "score": 0.878064398,
+      "source_file": "WindowsOverlayManager.cs",
+      "status": "tentative",
+      "uses": 1
+    }
+  },
   "version": 1
 }

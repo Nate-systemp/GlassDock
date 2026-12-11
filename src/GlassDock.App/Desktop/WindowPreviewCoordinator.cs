@@ -261,6 +261,7 @@ internal sealed class WindowPreviewCoordinator : IDisposable
             .Where(app => app.Id == id)
             .Select(app => new DockApplicationItem(app)).FirstOrDefault();
 
+
     private void TrackFrames() => frameCache.Track(
         applications.VisibleDockApplications.SelectMany(item =>
             item.Application.Windows.Concat(item.Application.StackApps.SelectMany(app => app.Windows))));

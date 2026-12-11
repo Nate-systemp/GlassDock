@@ -25,8 +25,8 @@ public readonly record struct DockAppearanceSettings(
 
     public double LayoutScale { get; init; } = 1;
     public bool FitHoverSlots { get; init; }
-    public double ButtonWidth => FitHoverSlots ? Math.Max(IconSize + 12 * LayoutScale, IconSize * 1.375 + 2 * LayoutScale - IconSpacing) : IconSize + 12 * LayoutScale;
-    public double ButtonHeight => IconSize + 16 * LayoutScale;
+    public double ButtonWidth => FitHoverSlots ? 57 * LayoutScale : IconSize + 12 * LayoutScale;
+    public double ButtonHeight => FitHoverSlots ? 56 * LayoutScale : IconSize + 16 * LayoutScale;
 
     public DockAppearanceSettings ForDock(double scale) => this with
     {

@@ -35,6 +35,7 @@ internal sealed class MonitorDockCoordinator : IDisposable
     private readonly DispatcherQueueTimer? brightnessOsdTimer;
     private long lastBrightnessHudSignal;
     private long lastVolumeHudSignal;
+    private long lastBatteryClockMinute = -1;
 
     public DesktopOverlayWindow PrimaryWindow { get; }
     private bool QuickSettingsOpen => secondaryDocks.Values.Prepend(PrimaryWindow).Any(window => window.IsQuickSettingsOpen);
@@ -74,8 +75,11 @@ internal sealed class MonitorDockCoordinator : IDisposable
             resumeTaskbarOverride: null);
 
         nativeVolumeOsd = new(runtime.Volume);
+        runtime.Battery.Changed += BatteryChanged;
+        ConfigureBattery();
         SetMusicControls(settingsSession.Current.ShowMusicControlPill);
         ConfigureVolumeSuppression();
+        runtime.Applications.SetIconPreferences(settingsSession.Current);
         runtime.StartApplications();
         runtime.Volume.Changed += VolumeChanged;
         runtime.Volume.VolumeKeyHandled += VolumeKeyHandled;
@@ -103,7 +107,11 @@ internal sealed class MonitorDockCoordinator : IDisposable
         topologyTimer.Interval = TimeSpan.FromSeconds(1);
         topologyTimer.Tick += (_, _) =>
         {
-            if (!shuttingDown && !disposed) UpdateBrightnessButtons();
+            if (!shuttingDown && !disposed)
+            {
+                UpdateBrightnessButtons();
+                RefreshBatteryClock();
+            }
             if (!shuttingDown && settingsSession.DisplayMode == DockDisplayMode.AllDisplays)
                 _ = ReconcileMonitorsAsync();
         };
@@ -141,11 +149,12 @@ internal sealed class MonitorDockCoordinator : IDisposable
             resumeTaskbarOverride,
             runtime.Wifi, runtime.Bluetooth, runtime.AirplaneMode, runtime.NightLight, runtime.EnergySaver, runtime.DoNotDisturb, runtime.Volume)
         {
-            ShowHomeOverride = ownsGlobalServices ? null : () => PrimaryWindow.ShowHome(),
             ScreenshotRequested = () => SnippingRequested(this, EventArgs.Empty)
         };
         window.SoundRequested += (_, _) => ShowVolume(window, explicitOpen: true);
         window.SetMusicControls(runtime.Music);
+        if (settingsSession.Current.SelectedUtilities.Contains(UtilityKind.Battery))
+            window.SetBatteryStatus(SystemBatteryMonitor.Read());
         window.ReadQuickSettingsBrightness = () => UtilityHudValue.Brightness(BrightnessFor(window),
             BrightnessFor(window) is { } display && runtime.Brightness.IsPending(display.Id));
         window.WriteQuickSettingsBrightness = level =>
@@ -338,6 +347,8 @@ internal sealed class MonitorDockCoordinator : IDisposable
         if (!shuttingDown && !disposed) volumeHud?.ApplyAppearance(settingsSession.Appearance, e.Settings.DockAppearanceMode);
         if (!shuttingDown && !disposed)
         {
+            runtime.Applications.SetIconPreferences(e.Settings);
+            ConfigureBattery();
             SetMusicControls(e.Settings.ShowMusicControlPill);
             brightnessHud?.ApplyAppearance(settingsSession.Appearance, e.Settings.DockAppearanceMode);
             UpdateBrightnessButtons();
@@ -355,6 +366,34 @@ internal sealed class MonitorDockCoordinator : IDisposable
         runtime.SetMusicControls(enabled);
         PrimaryWindow.SetMusicControls(runtime.Music);
         foreach (var dock in secondaryDocks.Values) dock.SetMusicControls(runtime.Music);
+    }
+
+    private void ConfigureBattery()
+    {
+        var enabled = settingsSession.Current.SelectedUtilities.Contains(UtilityKind.Battery);
+        runtime.Battery.SetEnabled(enabled);
+        if (enabled) RefreshBattery();
+    }
+
+    private void BatteryChanged(object? sender, EventArgs args) => PrimaryWindow.DispatcherQueue.TryEnqueue(RefreshBattery);
+
+    private void RefreshBattery()
+    {
+        if (shuttingDown || disposed || !settingsSession.Current.SelectedUtilities.Contains(UtilityKind.Battery)) return;
+        var reading = SystemBatteryMonitor.Read();
+        PrimaryWindow.SetBatteryStatus(reading);
+        foreach (var dock in secondaryDocks.Values) dock.SetBatteryStatus(reading);
+    }
+
+    private void RefreshBatteryClock()
+    {
+        if (!settingsSession.Current.SelectedUtilities.Contains(UtilityKind.Battery)) return;
+        var now = DateTime.Now;
+        var minute = now.Ticks / TimeSpan.TicksPerMinute;
+        if (lastBatteryClockMinute == minute) return;
+        lastBatteryClockMinute = minute;
+        PrimaryWindow.SetBatteryClock(now);
+        foreach (var dock in secondaryDocks.Values) dock.SetBatteryClock(now);
     }
 
     private async Task ReconcileMonitorsAsync()

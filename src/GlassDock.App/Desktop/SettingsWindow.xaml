@@ -63,7 +63,7 @@
         <StackPanel x:Name="NavigationItems" Grid.Row="2" Spacing="2" />
       </Grid>
     </Border>
-    <ScrollViewer x:Name="PageScroll" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="PageScroll" x:Load="True" Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <Grid x:Name="PageHost" Padding="32,26,32,32" MaxWidth="900" HorizontalAlignment="Stretch">
         <StackPanel x:Name="GeneralPage" Spacing="20" Visibility="Collapsed">
           <StackPanel Spacing="5">
@@ -167,9 +167,9 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                   <TextBlock Text="Icon size" FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}" TextWrapping="Wrap" />
-                  <TextBlock Text="Default: 28 DIP before dock scaling." FontSize="12" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="Changes artwork size without resizing the dock. Default: 28 DIP." FontSize="12" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
-                <NumberBox x:Name="IconSizeBox" Grid.Column="1" Header="DIP" Minimum="20" Maximum="40" SmallChange="1" LargeChange="4" SpinButtonPlacementMode="Compact" AutomationProperties.Name="Dock icon size" />
+                <NumberBox x:Name="IconSizeBox" Grid.Column="1" Header="DIP" Minimum="20" Maximum="52" SmallChange="1" LargeChange="4" SpinButtonPlacementMode="Compact" AutomationProperties.Name="Dock icon size" />
               </Grid>
               <Rectangle Height="1" Fill="{StaticResource DividerBrush}" />
               <Grid ColumnSpacing="24" x:Name="MagnificationScaleBoxRow">
@@ -203,6 +203,30 @@
             <TextBlock Text="Apps &amp; Stacks" Style="{StaticResource PageTitleStyle}" />
             <TextBlock Text="Organize your applications and keep notifications in view." FontSize="13" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
           </StackPanel>
+          <Border Style="{StaticResource SectionCardStyle}">
+            <StackPanel Spacing="12">
+              <ComboBox x:Name="AppIconStyleBox" Header="App Icon Style" AutomationProperties.Name="App Icon Style"
+                        SelectionChanged="AppIconStyleChanged">
+                <ComboBoxItem Content="Original" />
+                <ComboBoxItem Content="Custom" />
+              </ComboBox>
+              <TextBlock Text="Custom updates every dock app with a rounded tile. Pick a different icon for any pinned app." Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
+              <StackPanel x:Name="CustomAppIconPanel" Spacing="10" Visibility="Collapsed">
+                <ComboBox x:Name="CustomIconAppBox" Header="Pinned app" DisplayMemberPath="Name"
+                          SelectionChanged="CustomIconAppChanged" HorizontalAlignment="Stretch" />
+                <TextBlock x:Name="CustomIconCredit" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="BrowseAppIconsButton" Content="Browse macOSicons" Click="BrowseAppIconsClick" />
+                  <Button x:Name="ImportAppIconButton" Content="Import PNG" Click="ImportAppIconClick" />
+                  <Button Content="Refresh pinned apps" Click="RefreshCustomIconAppsClick" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="OriginalAppIconButton" Content="Use original for this app" Click="OriginalAppIconClick" />
+                  <Button x:Name="ClearAppIconButton" Content="Use automatic icon" Click="ClearAppIconClick" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
           <StackPanel x:Name="StackHelp" Spacing="8">
             <TextBlock Text="Pinning and stacks" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="Drag an application onto the dock to pin it. Hold a pinned app over another to create a stack. Right-click a stack to unstack all apps. Open a stack to launch or move its members. Pinning, ordering and stack changes are saved automatically." TextWrapping="Wrap" Foreground="{StaticResource SecondaryBrush}" />
@@ -369,7 +393,7 @@
             <TextBlock Text="Primary keeps Doky on your primary monitor. Follow pointer moves it to the pointer’s display. Follow active window follows your foreground app. All Displays shows a dock on every active monitor." TextWrapping="Wrap" Foreground="{StaticResource SecondaryBrush}" />
           </StackPanel>
         </StackPanel>
-        <StackPanel x:Name="SystemPage" Spacing="20" Visibility="Collapsed">
+        <StackPanel x:Name="SystemPage" x:Load="False" Spacing="20" Visibility="Collapsed">
           <StackPanel Spacing="5">
             <TextBlock Text="System" Style="{StaticResource PageTitleStyle}" />
             <TextBlock Text="Manage Windows integration, recovery, and restart options." FontSize="13" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
@@ -423,7 +447,7 @@
             </Grid>
           </Border>
         </StackPanel>
-        <StackPanel x:Name="AdvancedPage" Spacing="20" Visibility="Collapsed">
+        <StackPanel x:Name="AdvancedPage" x:Load="False" Spacing="20" Visibility="Collapsed">
           <StackPanel Spacing="5">
             <TextBlock Text="Advanced" Style="{StaticResource PageTitleStyle}" />
             <TextBlock Text="View rendering details or restore default preferences." FontSize="13" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />
@@ -453,7 +477,7 @@
           <TextBlock Text="Settings file" FontWeight="SemiBold" TextWrapping="Wrap" />
           <TextBlock x:Name="SettingsPathText" TextWrapping="Wrap" Foreground="{StaticResource SecondaryBrush}" />
         </StackPanel>
-        <StackPanel x:Name="AboutPage" Spacing="20" Visibility="Collapsed">
+        <StackPanel x:Name="AboutPage" x:Load="False" Spacing="20" Visibility="Collapsed">
           <StackPanel Spacing="5">
             <TextBlock Text="About" Style="{StaticResource PageTitleStyle}" />
             <TextBlock Text="Version, updates, and app information." FontSize="13" Foreground="{StaticResource SecondaryBrush}" TextWrapping="Wrap" />

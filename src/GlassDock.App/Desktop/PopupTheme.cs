@@ -14,22 +14,12 @@ internal sealed class PopupTheme
     public SolidColorBrush Tile { get; } = new();
     public SolidColorBrush TileBorder { get; } = new();
     public SolidColorBrush Overlay { get; } = new();
-    public SolidColorBrush ReadingSurface { get; } = new();
     public SolidColorBrush Divider { get; } = new();
     public SolidColorBrush Hover { get; } = new();
     public SolidColorBrush Pressed { get; } = new();
     public DockAppearanceMode Mode { get; private set; }
 
     public PopupTheme() => Apply(DockAppearanceMode.Dark);
-
-    public void ApplyReadingContrast(double opacity, DockAppearanceMode? materialMode = null)
-    {
-        var surfaceMode = materialMode ?? Mode;
-        var alpha = GlassDock.Core.Materials.PopupMaterial.DashboardContrast(surfaceMode, opacity);
-        ReadingSurface.Color = DockControlPalette.SolidSurface(Mode) with
-        { A = surfaceMode.GlassStyle() is null ? (byte)255 :
-            Mode == DockAppearanceMode.Light ? (byte)Math.Round(alpha * 255) : (byte)0 };
-    }
 
     public void StyleButton(Button button)
     {

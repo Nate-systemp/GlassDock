@@ -7,7 +7,7 @@ namespace GlassDock.Windows.Applications;
 
 internal static class ShellApplicationMetadata
 {
-    internal static void ReadAvailable(Action<GlassSearchResult> add, Func<bool> stopping, Action<string> warn)
+    internal static void ReadAvailable(Action<DockApplication> add, Func<bool> stopping, Action<string> warn)
     {
         object? shell = null, folder = null, items = null;
         try
@@ -29,7 +29,7 @@ internal static class ShellApplicationMetadata
                     {
                         var target = Path.IsPathRooted(path) || path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
                             ? path : "shell:AppsFolder\\" + path;
-                        add(ReadAvailableEntry(name, target));
+                        if (ReadAvailableEntry(name, target) is { } app) add(app);
                     }
                 }
                 catch (Exception error) when (IsDiscoveryError(error)) { warn("Some application entries could not be read."); }
@@ -61,7 +61,7 @@ internal static class ShellApplicationMetadata
                         var link = ResolveLink(shortcut);
                         if (!string.IsNullOrWhiteSpace(link.Path) && !link.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                             && !link.Path.StartsWith("::", StringComparison.Ordinal) && !link.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) continue;
-                        add(ReadAvailableEntry(Path.GetFileNameWithoutExtension(shortcut), shortcut));
+                        if (ReadAvailableEntry(Path.GetFileNameWithoutExtension(shortcut), shortcut) is { } app) add(app);
                     }
                     catch (Exception error) when (IsDiscoveryError(error)) { warn("Some Start Menu shortcuts could not be read."); }
                 }
@@ -70,13 +70,13 @@ internal static class ShellApplicationMetadata
         }
     }
 
-    internal static bool IsDiscoveryError(Exception error) => error is COMException or InvalidCastException
-        or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
-        or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException;
-
-    private static GlassSearchResult ReadAvailableEntry(string name, string target)
+    private static DockApplication? ReadAvailableEntry(string name, string target)
     {
-        string? appId = null, executable = null;
+        var parsing = target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)
+            ? target["shell:AppsFolder\\".Length..] : target;
+        if (Uri.TryCreate(parsing, UriKind.Absolute, out var uri) && !uri.IsFile &&
+            !uri.Scheme.Equals("shell", StringComparison.OrdinalIgnoreCase)) return null;
+        string? appId = null, executable = null, arguments = null;
         if (ApplicationNative.SHParseDisplayName(target, 0, out var pidl, 0, out _) >= 0)
         {
             try
@@ -88,6 +88,7 @@ internal static class ShellApplicationMetadata
                     {
                         appId = Property(properties, "System.AppUserModel.ID");
                         executable = Property(properties, "System.Link.TargetParsingPath");
+                        arguments = Property(properties, "System.Link.Arguments");
                     }
                     finally { Marshal.ReleaseComObject(properties); }
                 }
@@ -96,9 +97,23 @@ internal static class ShellApplicationMetadata
         }
         var link = ResolveLink(target);
         if (!string.IsNullOrWhiteSpace(link.Path)) executable = link.Path;
-        var identity = new ApplicationIdentity(appId, executable, link.Arguments, target);
-        return new(identity.Key, name, "Application", [], GlassSearchResultType.Application, target);
+        if (target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(link.Path) && string.IsNullOrWhiteSpace(appId)) return null;
+        if (string.IsNullOrWhiteSpace(executable) && parsing.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) executable = parsing;
+        if (!string.IsNullOrWhiteSpace(executable))
+        {
+            executable = Environment.ExpandEnvironmentVariables(executable);
+            if (Uri.TryCreate(executable, UriKind.Absolute, out var executableUri) && !executableUri.IsFile &&
+                !executableUri.Scheme.Equals("shell", StringComparison.OrdinalIgnoreCase)) return null;
+            if (executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !File.Exists(executable)) return null;
+        }
+        var identity = new ApplicationIdentity(appId, executable, link.Arguments ?? arguments, target);
+        return new(identity.Key, identity, name, target, false, [], null);
     }
+
+    internal static bool IsDiscoveryError(Exception error) => error is COMException or InvalidCastException
+        or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException
+        or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException;
 
     internal static string? Property(ApplicationNative.IPropertyStore store, string name)
     {

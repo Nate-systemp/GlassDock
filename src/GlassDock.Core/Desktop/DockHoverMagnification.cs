@@ -8,6 +8,9 @@ public sealed class DockHoverMagnification<T> where T : class
     public readonly record struct Item(T Id, double Left, double Top, double Width, double Height,
         bool Magnifiable = true, double ArtworkWidth = 0)
     {
+        internal double FitScale(double scale) => ArtworkWidth > 0 && double.IsFinite(ArtworkWidth)
+            ? Math.Clamp(scale, 1, Math.Max(1, Width / ArtworkWidth)) : scale;
+
         public double Footprint => !Magnifiable ? Width : Math.Max(
             ArtworkWidth > 0 && double.IsFinite(ArtworkWidth) ? ArtworkWidth : Width,
             Math.Min(Width, Height) * .70);
@@ -124,7 +127,7 @@ public sealed class DockHoverMagnification<T> where T : class
                 ? ScaleAtDistance(appIndex - focused)
                 : 1;
             if (isApp) appIndex++;
-            IsAnimating |= Advance(motions[item.Id], target, seconds, animationsEnabled);
+            IsAnimating |= Advance(motions[item.Id], item.FitScale(target), seconds, animationsEnabled);
         }
         return Layout(items);
     }
@@ -163,7 +166,7 @@ public sealed class DockHoverMagnification<T> where T : class
         if (items.Count == 0) return Array.Empty<Frame>();
         var frames = new Frame[items.Count];
         for (var i = 0; i < items.Count; i++)
-            frames[i] = new Frame(items[i].Id, motions[items[i].Id].Scale, 0);
+            frames[i] = new Frame(items[i].Id, items[i].FitScale(motions[items[i].Id].Scale), 0);
         return frames;
     }
 }

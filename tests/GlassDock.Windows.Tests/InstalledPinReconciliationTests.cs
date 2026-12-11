@@ -65,6 +65,32 @@ public sealed class InstalledPinReconciliationTests : IDisposable
     }
 
     [Fact]
+    public void Ambiguous_registrations_restart_the_uninstall_confirmation_window()
+    {
+        var pin = Pin();
+        Installed(pin);
+        var monitor = Monitor();
+        var evidence = monitor.Inspect([pin], new Dictionary<string, PinInstallationEvidence>()).Evidence;
+        File.Delete(pin.LaunchTarget);
+        snapshot = new(true, []);
+        Advance();
+        Assert.Empty(monitor.Inspect([pin], evidence).Removed);
+
+        snapshot = new(true, [new("first", pin.LaunchTarget, null, MsiRemoved: true),
+            new("second", pin.LaunchTarget, null, MsiRemoved: true)]);
+        Advance();
+        var ambiguous = monitor.Inspect([pin], evidence);
+        Assert.Empty(ambiguous.Removed);
+        Assert.Equal("registered", ambiguous.Evidence[pin.Identity.Key].RegistrationId);
+
+        snapshot = new(true, []);
+        Advance();
+        Assert.Empty(monitor.Inspect([pin], ambiguous.Evidence).Removed);
+        Advance();
+        Assert.Contains(pin.Identity.Key, monitor.Inspect([pin], ambiguous.Evidence).Removed);
+    }
+
+    [Fact]
     public void Install_location_matches_direct_executable_but_not_another_nested_product()
     {
         var root = Path.Combine(folder, "shared-vendor");

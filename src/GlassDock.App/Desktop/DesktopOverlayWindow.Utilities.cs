@@ -16,6 +16,8 @@ namespace GlassDock.App.Desktop;
 public sealed partial class DesktopOverlayWindow
 {
     private readonly Canvas utilityArea = new();
+    private double UtilityGlyphSize => 28 * DockScale;
+    private BatteryReading batteryStatus;
     private readonly Dictionary<UtilityKind, UtilityButton> utilityButtons = [];
     private readonly List<UtilityButton> fadingUtilities = [];
     private readonly Dictionary<UtilityKind, double> utilityOffsets = [];
@@ -58,6 +60,20 @@ public sealed partial class DesktopOverlayWindow
         if (!closing && utilityButtons.TryGetValue(UtilityKind.Brightness, out var button))
             button.SetState(false, display?.Available == true, display?.Message ?? "Brightness unavailable on this display · right-click to choose a monitor");
         quickSettingsPanel?.RefreshValues();
+    }
+
+    internal void SetBatteryStatus(BatteryReading reading)
+    {
+        if (closing) return;
+        batteryStatus = reading;
+        if (utilityButtons.TryGetValue(UtilityKind.Battery, out var button))
+            button.SetBatteryReading(reading);
+    }
+
+    internal void SetBatteryClock(DateTime localTime)
+    {
+        if (!closing && utilityButtons.TryGetValue(UtilityKind.Battery, out var button))
+            button.SetBatteryClock(localTime);
     }
 
     internal void ShowBrightnessMonitors(IReadOnlyList<BrightnessDisplay> displays, string? selected, Action<string?> select)
@@ -178,15 +194,21 @@ public sealed partial class DesktopOverlayWindow
             });
         }
         foreach (var definition in UtilityDefinition.All.Where(d => d.Available && selected.Contains(d.Kind) &&
-                     (!GridUtilities || prepareGrid && QuickSettingsPanel.CircleOrder.Contains(d.Kind)))
+                     (!GridUtilities || d.Kind == UtilityKind.Battery || prepareGrid && QuickSettingsPanel.CircleOrder.Contains(d.Kind)))
             .OrderBy(d => Array.IndexOf(selected, d.Kind)))
         {
             if (!utilityButtons.TryGetValue(definition.Kind, out var button))
             {
                 button = new UtilityButton(definition);
                 utilityButtons.Add(definition.Kind, button); utilityArea.Children.Add(button);
+                if (definition.Kind == UtilityKind.Battery) button.SetBatteryReading(batteryStatus);
                 button.PrimaryRequested += async (_, _) =>
                 {
+                    if (button.Definition.Kind == UtilityKind.Battery)
+                    {
+                        await new GlassDock.Windows.Applications.WindowsApplicationLauncher().LaunchTargetAsync("ms-settings:powersleep");
+                        return;
+                    }
                     if (button.Definition.Kind == UtilityKind.Brightness)
                     {
                         BrightnessRequested?.Invoke(this, EventArgs.Empty);
@@ -258,7 +280,7 @@ public sealed partial class DesktopOverlayWindow
                 };
                 button.PointerEntered += async (_, _) =>
                 {
-                    if (button.Definition.Kind is UtilityKind.Volume or UtilityKind.Brightness) return;
+                    if (button.Definition.Kind is UtilityKind.Volume or UtilityKind.Brightness or UtilityKind.Battery) return;
                     if (button.Definition.Kind == UtilityKind.Focus) await utilityDnd!.RefreshAsync();
                     else if (button.Definition.Kind == UtilityKind.BatterySaver) await utilityEnergySaver!.RefreshAsync();
                     else if (button.Definition.Kind == UtilityKind.NightLight) await utilityNightLight!.RefreshAsync();
@@ -266,8 +288,8 @@ public sealed partial class DesktopOverlayWindow
                     else if (button.Definition.Kind == UtilityKind.Bluetooth) await utilityBluetooth!.RefreshAsync();
                     else await utilityWifi.RefreshAsync();
                 };
-                if (!GridUtilities) FadeUtility(button, 1);
-                if (button.Definition.Kind is UtilityKind.Volume or UtilityKind.Brightness) { }
+                if (!GridUtilities || definition.Kind == UtilityKind.Battery) FadeUtility(button, 1);
+                if (button.Definition.Kind is UtilityKind.Volume or UtilityKind.Brightness or UtilityKind.Battery) { }
                 else if (button.Definition.Kind == UtilityKind.Focus) _ = utilityDnd!.RefreshAsync();
                 else if (button.Definition.Kind == UtilityKind.BatterySaver) _ = utilityEnergySaver!.RefreshAsync();
                 else if (button.Definition.Kind == UtilityKind.NightLight) _ = utilityNightLight!.RefreshAsync();
@@ -395,7 +417,8 @@ public sealed partial class DesktopOverlayWindow
                 surfaces.Add((pill.Glass.Bounds, (float)utilityArea.Opacity));
             foreach (var button in utilityButtons.Values.Concat(fadingUtilities))
             {
-                if (button.FloatingPresentation || button.Visibility != Visibility.Visible) continue;
+                if (button.FloatingPresentation || button.Visibility != Visibility.Visible ||
+                    button.Definition.Kind == UtilityKind.Battery) continue;
                 if (!button.IsLoaded || !(button.Glass.UsesNativeDockBackdrop || button.NeedsNativeToggleUnderlay)) continue;
                 if (button.Glass.UsesNativeDockBackdrop)
                 {
@@ -422,23 +445,30 @@ public sealed partial class DesktopOverlayWindow
         utilityArea.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         utilityArea.Opacity = surface.Opacity;
         var top = root.ActualHeight - surface.Margin.Bottom - surface.ActualHeight;
-        var dock = new HomeCardRect((root.ActualWidth - surface.ActualWidth) / 2, top,
-            surface.ActualWidth, Math.Max(1, Math.Min(surface.ActualHeight, root.ActualHeight - top)));
+        var dockHeight = state.State is DockState.Expanding or DockState.Collapsing
+            ? Math.Max(1, surface.ActualHeight)
+            : Math.Max(1, Math.Min(surface.ActualHeight, root.ActualHeight - top));
+        var dock = new DockSurfaceRect((root.ActualWidth - surface.ActualWidth) / 2, top,
+            surface.ActualWidth, dockHeight);
         var gap = 12 * DockScale;
         PositionMusicPill(visible, dock, gap);
-        if (GridUtilities) { PositionQuickSettingsButton(visible); UpdateNativeUtilitySurfaces(); return; }
+        var rightEdge = Math.Max(0, root.ActualWidth - UtilityRightInset);
+        var rowRight = PositionCornerUtilities(visible, dock, rightEdge);
+        if (GridUtilities) { UpdateNativeUtilitySurfaces(); return; }
         if (!visible) { DismissWifiSettingsOnly(); DismissBluetoothSettingsOnly(); }
         if (utilityButtons.Count == 0) { UpdateNativeUtilitySurfaces(); return; }
         var mode = settingsSession.Current.DockAppearanceMode;
         var index = 0;
         var expansionShift = 0d;
         var minimumLeft = dock.X + dock.Width + gap;
-        var buttons = settingsSession.Current.SelectedUtilities.Where(utilityButtons.ContainsKey)
+        var buttons = settingsSession.Current.SelectedUtilities
+            .Where(kind => kind != UtilityKind.Battery && utilityButtons.ContainsKey(kind))
             .Select(kind => utilityButtons[kind]).ToArray();
         var rowWidth = buttons.Length * (dock.Height + gap) - gap;
-        if (minimumLeft + rowWidth > root.ActualWidth - 16)
+        if (minimumLeft + rowWidth > rowRight)
         {
-            var left = Math.Max(16, Math.Min(dock.X + dock.Width - rowWidth, root.ActualWidth - 16 - rowWidth));
+            rowRight = rightEdge;
+            var left = Math.Max(16, Math.Min(dock.X + dock.Width - rowWidth, rowRight - rowWidth));
             dock = new(left - gap, Math.Max(0, dock.Y - gap - dock.Height), 0, dock.Height);
             minimumLeft = left;
         }
@@ -447,7 +477,7 @@ public sealed partial class DesktopOverlayWindow
             if (button.Definition.Kind is UtilityKind.Wifi or UtilityKind.Bluetooth) utilityOffsets.Remove(button.Definition.Kind);
             var slot = UtilityPlacement.Beside(dock, gap, index);
             slot = slot with { X = slot.X + expansionShift };
-            var maximumRight = root.ActualWidth - 16 - (buttons.Length - index - 1) * (dock.Height + gap);
+            var maximumRight = rowRight - (buttons.Length - index - 1) * (dock.Height + gap);
             var rect = UtilityPlacement.WithinRow(slot, slot.X + utilityOffsets.GetValueOrDefault(button.Definition.Kind), minimumLeft, maximumRight);
             utilityOffsets[button.Definition.Kind] = rect.X - slot.X;
             index++;
@@ -456,7 +486,7 @@ public sealed partial class DesktopOverlayWindow
                 var diameter = rect.Height * .96;
                 rect = new(rect.X + (rect.Width - diameter) / 2, rect.Y + (rect.Height - diameter) / 2, diameter, diameter);
             }
-            button.Configure(rect.Height, settingsSession.Appearance.IconSize * DockScale, settingsSession.Current.UtilityTheme, mode, maximumRight - rect.X);
+            button.Configure(rect.Height, UtilityGlyphSize, settingsSession.Current.UtilityTheme, mode, maximumRight - rect.X);
             expansionShift += Math.Max(0, button.Width - rect.Width);
             Canvas.SetLeft(button, rect.X); Canvas.SetTop(button, rect.Y);
             button.Glass.Bounds = new((float)rect.X, (float)rect.Y, (float)button.Width, (float)rect.Height);
@@ -510,7 +540,8 @@ public sealed partial class DesktopOverlayWindow
 
     private void UpdateUtilitySurfaces()
     {
-        var surfaces = utilityButtons.Values.Select(b => b.Glass).ToList();
+        var surfaces = utilityButtons.Values.Where(b => b.Definition.Kind != UtilityKind.Battery)
+            .Select(b => b.Glass).ToList();
         if (musicPill is { } pill) surfaces.Add(pill.Glass);
         if (quickSettingsButton is { } grid) surfaces.Add(grid.Glass);
         if (quickSettingsPanel is { } quick) surfaces.AddRange(quick.CapsuleSurfaces);

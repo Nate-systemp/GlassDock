@@ -10,7 +10,7 @@ public sealed class DockSizingTests
     [InlineData(.7)] [InlineData(.8)] [InlineData(1)]
     public void Floating_and_attached_share_content_but_reserve_their_actual_footprint(double scale)
     {
-        var attached = new DockSizing(scale, 28, PinnedDockPlacement.BottomAttached, 14);
+        var attached = new DockSizing(scale, PinnedDockPlacement.BottomAttached, 14);
         var floating = attached with { Placement = PinnedDockPlacement.Floating };
         Assert.Equal(68 * scale, attached.Height, 8);
         Assert.Equal(attached.Height, attached.SurfaceHeight + attached.SurfaceBottom, 8);
@@ -24,7 +24,7 @@ public sealed class DockSizingTests
     [InlineData(.8, 1.25)] [InlineData(.7, 1)] [InlineData(.7, 1.5)] [InlineData(1, 2)]
     public void Reservation_rounds_up_for_monitor_dpi_and_deducts_only_existing_bottom_space(double scale, double dpi)
     {
-        var geometry = new DockSizing(scale, 28, PinnedDockPlacement.Floating, 14);
+        var geometry = new DockSizing(scale, PinnedDockPlacement.Floating, 14);
         var pixels = DockSizing.AdditionalReservationPixels(geometry.ReservedHeight, dpi, 10);
         Assert.True(pixels + 10 >= geometry.ReservedHeight * dpi);
         Assert.True(pixels + 10 < geometry.ReservedHeight * dpi + 1);
@@ -33,20 +33,25 @@ public sealed class DockSizingTests
 
     [Theory]
     [InlineData(.7)] [InlineData(.8)] [InlineData(1)]
-    public void Compact_slots_accommodate_fixed_center_hover_and_geometry_roundtrips(double scale)
+    public void Artwork_size_keeps_dock_dimensions(double scale)
     {
-        foreach (var size in new[] { 20d, 28, 40 })
+        var baseline = new GlassDockSettingsSession(new()).Appearance.ForDock(scale).FitAppRow(10, 500, 36 * scale);
+        foreach (var size in new[] { 20d, 28, 40, GlassDockSettings.MaximumIconSize })
         {
-            var appearance = new GlassDockSettingsSession(new() { IconSize = size, IconSpacing = 0 }).Appearance.ForDock(scale);
-            Assert.True(appearance.ButtonWidth + appearance.IconSpacing >= appearance.IconSize * 1.375 + 2 * scale - 1e-8);
-            var height = new DockSizing(scale, size, PinnedDockPlacement.Floating, 14).Height;
-            foreach (var p in new[] { 0d, .25, .5, .75, 1 })
-            {
-                var frame = DockTransitionGeometry.At(p, 500 * scale, height, scale);
-                Assert.Equal(p, DockTransitionTiming.Progress(frame.Width, frame.Height, 500 * scale, height, scale), 8);
-                Assert.Equal(p * p * (3 - 2 * p), DockIconMotion.FromGeometry(frame.Width, frame.Height, 500 * scale, height, height, scale).Opacity, 8);
-            }
+            var appearance = new GlassDockSettingsSession(new() { IconSize = size }).Appearance.ForDock(scale).FitAppRow(10, 500, 36 * scale);
+            Assert.Equal(baseline.ButtonWidth, appearance.ButtonWidth);
+            Assert.Equal(baseline.ButtonHeight, appearance.ButtonHeight);
+            Assert.True(appearance.IconSize <= appearance.ButtonWidth);
         }
+    }
+
+    [Fact]
+    public void Large_icons_do_not_magnify_past_their_fixed_slots()
+    {
+        var hover = new DockHoverMagnification<object>();
+        var item = new DockHoverMagnification<object>.Item(new(), 0, 0, 57, 56, ArtworkWidth: 52);
+        hover.SetPointer(28, 28);
+        Assert.Equal(57d / 52, Assert.Single(hover.Step(new[] { item }, 0, false)).Scale, 8);
     }
 
     [Fact]

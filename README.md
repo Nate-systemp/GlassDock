@@ -16,7 +16,7 @@ Launch one App instance at a time. Default launch shows a peek pill; hover raise
 
 `--controls` also opens development controls and makes the overlay visible to window inspection tools/Alt+Tab. Default mode is a non-activating tool window. `--lab` opens only the Phase 1 laboratory; compare its three presets and five scenes. Close running Doky instances before rebuilding.
 
-Default launch requests a watchdog-owned taskbar lease while the app is active. The separate development button offers a bounded 60-second test. Ctrl+Alt+F12 restores immediately; normal exit and failure recovery also restore. Bare Win and Ctrl+Alt+Space toggle the dock; Win+Space opens Glass Home with application/Settings search. A low-level keyboard hook recognizes the Win gestures and passes normal Win shortcuts through. Context menus suppress dock toggling until they close.
+Default launch requests a watchdog-owned taskbar lease while the app is active. The separate development button offers a bounded 60-second test. Ctrl+Alt+F12 restores immediately; normal exit and failure recovery also restore. Bare Win and Ctrl+Alt+Space toggle the dock. Windows handles Win+Space for input switching. A low-level keyboard hook recognizes the Win gestures and passes normal Win shortcuts through. Context menus suppress dock toggling until they close.
 
 Independent recovery after a Release build (does not require App):
 ```powershell

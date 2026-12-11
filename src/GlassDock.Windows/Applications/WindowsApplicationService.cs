@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using GlassDock.Core.Applications;
+using GlassDock.Core.Settings;
 using GlassDock.Windows.Interop;
 
 namespace GlassDock.Windows.Applications;
@@ -28,6 +30,7 @@ public sealed class WindowsApplicationService : IApplicationService
     private IReadOnlyList<PinnedApplication> currentPins = Array.Empty<PinnedApplication>();
     private int pinRevision;
     private IReadOnlyList<DockApplication> currentApplications = Array.Empty<DockApplication>();
+    private IReadOnlyDictionary<string, CustomAppIcon>? customIconPreferences;
     private sealed record CachedWindowMetadata(
         uint HostProcessId,
         uint ResolvedProcessId,
@@ -42,7 +45,21 @@ public sealed class WindowsApplicationService : IApplicationService
     private readonly Dictionary<nint, CachedWindowMetadata> windowMetadataCache = new();
     private readonly int currentSessionId = Process.GetCurrentProcess().SessionId;
     private ApplicationSnapshot? lastPublishedSnapshot;
+    public ApplicationSnapshot? LatestSnapshot => Volatile.Read(ref lastPublishedSnapshot);
     public event EventHandler<ApplicationSnapshot>? SnapshotChanged;
+
+    public IReadOnlyList<DockApplication> GetPinnedApplications() =>
+        Volatile.Read(ref currentApplications).Where(app => app.IsPinned && app.Stack is null).ToArray();
+
+    public void SetIconPreferences(GlassDockSettings settings)
+    {
+        var current = Volatile.Read(ref customIconPreferences);
+        var next = settings.AppIconStyle == AppIconStyle.Custom ? settings.CustomAppIcons : null;
+        if (current is null ? next is null : next is not null && current.Count == next.Count &&
+            current.All(pair => next.TryGetValue(pair.Key, out var selection) && selection == pair.Value)) return;
+        Volatile.Write(ref customIconPreferences, next);
+        RequestRefresh();
+    }
 
     public WindowsApplicationService() => callback = (_, eventId, window, objectId, childId, _, _) =>
     {
@@ -119,6 +136,8 @@ public sealed class WindowsApplicationService : IApplicationService
     private void Reconcile()
     {
         var icons = new WindowsApplicationIconService();
+        var customIcons = new Dictionary<Guid, ApplicationIcon?>();
+        var automaticIcons = new ConditionalWeakTable<ApplicationIcon, ApplicationIcon>();
         IReadOnlyList<PinnedApplication> pins = [];
         string? pinWarning = null;
         var lastPins = DateTime.MinValue;
@@ -160,10 +179,11 @@ public sealed class WindowsApplicationService : IApplicationService
                     icons.Retain(pins.Select(pin => pin.Identity.Key).Concat(windows.Select(window => window.Identity.Key)));
                     if (!stopping)
                     {
-                        var nextSnapshot = new ApplicationSnapshot(pinStore.ApplyStacks(applications), pinWarning);
+                        var nextSnapshot = new ApplicationSnapshot(
+                            pinStore.ApplyStacks(ApplyCustomIcons(applications, customIcons, automaticIcons)), pinWarning);
                         if (!SnapshotEquals(lastPublishedSnapshot, nextSnapshot))
                         {
-                            lastPublishedSnapshot = nextSnapshot;
+                            Volatile.Write(ref lastPublishedSnapshot, nextSnapshot);
                             SnapshotChanged?.Invoke(this, nextSnapshot);
                         }
                     }
@@ -177,6 +197,42 @@ public sealed class WindowsApplicationService : IApplicationService
             }
         }
         finally { refresh.Dispose(); }
+    }
+
+    private IReadOnlyList<DockApplication> ApplyCustomIcons(IReadOnlyList<DockApplication> applications,
+        Dictionary<Guid, ApplicationIcon?> cache, ConditionalWeakTable<ApplicationIcon, ApplicationIcon> automatic)
+    {
+        var preferences = Volatile.Read(ref customIconPreferences);
+        if (preferences is null)
+        {
+            cache.Clear();
+            automatic.Clear();
+            return applications;
+        }
+
+        DockApplication[]? updated = null;
+        foreach (var asset in cache.Keys.Where(asset => !preferences.Values.Any(selection => selection.Asset == asset)).ToArray())
+            cache.Remove(asset);
+        for (var i = 0; i < applications.Count; i++)
+        {
+            var app = applications[i];
+            ApplicationIcon? icon;
+            if (app.IsPinned && preferences.TryGetValue(app.Identity.Key, out var selection))
+            {
+                if (selection.UseOriginal) continue;
+                if (!cache.TryGetValue(selection.Asset, out icon))
+                    cache[selection.Asset] = icon = CustomAppIconFiles.TryLoad(selection.Asset);
+            }
+            else
+            {
+                var source = app.Icon ?? ApplicationIconFallback.Visible(null);
+                icon = automatic.GetValue(source, AutomaticAppIcon.Create);
+            }
+            if (icon is null) continue;
+            updated ??= applications.ToArray();
+            updated[i] = app with { Icon = icon };
+        }
+        return updated ?? applications;
     }
 
     private static bool SnapshotEquals(ApplicationSnapshot? previous, ApplicationSnapshot next)

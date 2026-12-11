@@ -81,12 +81,11 @@ internal sealed class ClearDockSpecular : IDisposable
         }
     }
 
-    public void SetBounds(double width, double height, double top, double dockHeight, double dpi, double dockWidth, double angle = 45)
+    public void SetBounds(double width, Vector2 maskPixelSize, double top, double dockHeight, double dpi, double dockWidth, double angle = 45)
     {
         scale = dpi;
         stroke.StrokeThickness = (float)(thickness * 4 * dpi);
-        var size = new Vector2((float)(width * dpi * 2), (float)(height * dpi * 2));
-        visual.Size = capture.Size = surface.SourceSize = size;
+        visual.Size = capture.Size = surface.SourceSize = maskPixelSize;
         light.StartPoint = new(0, (float)(top * dpi));
         light.EndPoint = new(0, (float)((top + dockHeight) * dpi));
         if (diagonal)

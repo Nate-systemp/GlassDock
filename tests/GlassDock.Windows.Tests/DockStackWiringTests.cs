@@ -20,12 +20,15 @@ public sealed class DockStackWiringTests
     }
 
     [Fact]
-    public void Empty_home_slots_release_the_previous_app_icon()
+    public void Recycled_home_buttons_release_the_previous_item_and_icon()
     {
-        var card = Read("src/GlassDock.App/Desktop/HomeDashboardCard.cs");
-        Assert.Contains("!apps.Any(current => ReferenceEquals(current.Icon, previousIcon))", card);
-        Assert.Contains("renderedIcons[i] = null;", card);
-        Assert.Contains("icons[i].SetIcon(null);", card);
+        var section = Read("src/GlassDock.App/Desktop/HomeApplicationSection.xaml.cs");
+        var button = Read("src/GlassDock.App/Desktop/HomeApplicationButton.cs");
+        Assert.Contains("button.Bind(null)", section);
+        Assert.Contains("item.PropertyChanged -= ItemChanged", button);
+        Assert.Contains("var next = item?.Application.Icon", button);
+        Assert.Contains("renderedIcon = next", button);
+        Assert.Contains("icon.SetIcon(next)", button);
     }
 
     [Fact]

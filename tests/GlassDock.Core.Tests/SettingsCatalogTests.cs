@@ -54,14 +54,13 @@ public sealed class SettingsCatalogTests
 
     [Theory]
     [InlineData(DockAppearanceMode.Dark)]
-    [InlineData(DockAppearanceMode.Light)]
     [InlineData(DockAppearanceMode.Frosted)]
     [InlineData(DockAppearanceMode.Clear)]
     public void Appearance_change_notifies_the_same_session_and_preserves_other_preferences(DockAppearanceMode mode)
     {
         var session = new GlassDockSettingsSession(new() { PinDock = true, DockDisplayMode = DockDisplayMode.AllDisplays,
             NotificationBadgesEnabled = true, IconSpacing = 13,
-            DockAppearanceMode = mode == DockAppearanceMode.Dark ? DockAppearanceMode.Light : DockAppearanceMode.Dark });
+            DockAppearanceMode = mode == DockAppearanceMode.Dark ? DockAppearanceMode.Frosted : DockAppearanceMode.Dark });
         GlassDockSettings? received = null;
         session.Changed += (_, e) => received = e.Settings;
         session.Replace(session.Current with { DockAppearanceMode = mode });

@@ -37,7 +37,7 @@ public sealed partial class SettingsWindow
         SetTitleBar(SettingsTitleBar);
         SettingsRoot.Loaded += (_, _) =>
         {
-            if (editingReady) return;
+            if (closed || editingReady) return;
             populating = true;
             foreach (var box in new[] { IconSizeBox, MagnificationScaleBox, IconSpacingBox }) AddSettingSlider(box);
             populating = false;
@@ -64,7 +64,7 @@ public sealed partial class SettingsWindow
             button.Click += NavigationClick; navigation[page.Id] = button; NavigationItems.Children.Add(button);
         }
         BuildAppearanceTiles();
-        BuildDockPreview();
+        PreviewHost.Height = 140;
         AppWindow.Changed += SettingsVisibilityChanged;
         BuildGlassEditor();
         shellReady = true;
@@ -83,31 +83,36 @@ public sealed partial class SettingsWindow
         ClearCircularHighlightsToggle.Toggled += (_, _) => GlassEdited();
         HoverToExpandOnlyToggle.Toggled += (_, _) => SaveEditedControl();
         LaunchAtStartupToggle.Toggled += (_, _) => SaveEditedControl();
-        Closed += (_, _) =>
+    }
+
+    private void SettingsClosed(object sender, WindowEventArgs args)
+    {
+        closed = true;
+        refreshingGlass = true;
+        Closed -= SettingsClosed;
+        AppWindow.Closing -= SettingsClosing;
+        AppWindow.Changed -= SettingsVisibilityChanged;
+        badges.Changed -= NotificationsChanged;
+        settingsSession.Changed -= SettingsSessionChanged;
+        updateLifetime.Cancel();
+        updateLifetime.Dispose();
+        try
         {
-            settingsSession.Changed -= SettingsSessionChanged;
-            AppWindow.Changed -= SettingsVisibilityChanged;
-            // Release the one-shot Settings preview and its WinUI host only
-            // after the window has closed. Do not change live rendering.
-            try
-            {
-                glassPreview?.Dispose();
-                if (glassPreview is not null)
-                    PreviewHost.Children.Remove(glassPreview);
-                glassPreview = null;
-            }
-            finally
-            {
-                settingsHost?.Dispose();
-                settingsHost = null;
-                navigation.Clear();
-                appearanceButtons.Clear();
-                // Closing Settings is one-shot. Detach the XAML root so the
-                // native window cannot keep an entire previous Settings tree
-                // (and its controls / graphics resources) rooted across opens.
-                Content = null;
-            }
-        };
+            ReleaseDockPreview();
+            glassRows.Children.Clear();
+            GlassControls.Children.Clear();
+            NavigationItems.Children.Clear();
+            navigation.Clear();
+            appearanceButtons.Clear();
+            // Unload also clears WinUI's generated fields for the page controls.
+            UnloadObject(PageScroll);
+        }
+        finally
+        {
+            settingsHost?.Dispose();
+            settingsHost = null;
+            Content = null;
+        }
     }
 
     private void SaveEditedControl()
@@ -123,12 +128,14 @@ public sealed partial class SettingsWindow
             if (sliderEditing) { UpdateDockPreview(); return; }
             savingNonVisual = true;
             ApplyClick(this, new RoutedEventArgs());
+            TryFinishSettingsClose();
         });
     }
 
     private void SettingsVisibilityChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
     {
-        if (args.DidVisibilityChange) glassPreview?.SetVisible(sender.IsVisible && selectedPage == "Appearance");
+        if (!closed && args.DidVisibilityChange)
+            SetDockPreviewVisible(sender.IsVisible && selectedPage == "Appearance");
     }
 
     private void AddSettingSlider(NumberBox box)
@@ -200,12 +207,17 @@ public sealed partial class SettingsWindow
         title.ButtonForegroundColor = DockControlPalette.Foreground(mode);
         title.ButtonHoverBackgroundColor = DockControlPalette.Hover(mode, true);
         UpdateDockPreview();
+        if (selectedPage == "Advanced") UpdateRenderingStatus();
+    }
+
+    private void UpdateRenderingStatus()
+    {
         RenderingStatusText.Text = $"Settings rendering: Solid settings surface\nAppearance: {settingsSession.Current.DockAppearanceMode}\nClear dock: GPU refraction uses its own existing capture surface; Settings does not create a capture session.";
     }
 
     private void BuildAppearanceTiles()
     {
-        foreach (var mode in Enum.GetValues<DockAppearanceMode>())
+        foreach (var mode in new[] { DockAppearanceMode.Dark, DockAppearanceMode.Frosted, DockAppearanceMode.Clear })
         {
             AppearanceTiles.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             var content = new StackPanel { Spacing = 10 };
@@ -216,7 +228,6 @@ public sealed partial class SettingsWindow
             var sample = mode switch
             {
                 DockAppearanceMode.Dark => Color.FromArgb(255,36,36,36),
-                DockAppearanceMode.Light => Color.FromArgb(255,216,204,184),
                 DockAppearanceMode.Frosted => Color.FromArgb(210,121,147,177),
                 _ => Color.FromArgb(70,129,183,224)
             };
@@ -232,11 +243,25 @@ public sealed partial class SettingsWindow
         }
     }
 
-    private void BuildDockPreview()
+    private void SetDockPreviewVisible(bool visible)
     {
+        if (!visible)
+        {
+            ReleaseDockPreview();
+            return;
+        }
+        if (glassPreview is not null) return;
         glassPreview = new GlassVisualPreview(previewApplications);
-        PreviewHost.Height = 140;
         PreviewHost.Children.Add(glassPreview);
+        UpdateDockPreview();
+    }
+
+    private void ReleaseDockPreview()
+    {
+        if (glassPreview is not { } preview) return;
+        glassPreview = null;
+        try { preview.Dispose(); }
+        finally { PreviewHost.Children.Remove(preview); }
     }
 
     private void UpdateDockPreview()
@@ -277,6 +302,6 @@ public sealed partial class SettingsWindow
         var dialog = new ContentDialog { XamlRoot = SettingsRoot.XamlRoot, RequestedTheme = SettingsRoot.RequestedTheme,
             Title = $"Reset {area}?", Content = "This restores the selected preferences to their defaults. Your pinned apps and stacks are kept.",
             PrimaryButtonText = "Reset", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await dialog.ShowAsync() == ContentDialogResult.Primary && !closed;
     }
 }

@@ -1,5 +1,7 @@
 # Glass Home application and Settings search
 
+Historical record. Doky Hub and its search feature have been removed.
+
 ## Spotlight-inspired visual polish (2026-09-15)
 
 The user's screenshot showed a rectangular outer outline and an inset TextBox with a blue focus underline. Home now disables its own DWM border using [DWMWA_BORDER_COLOR / DWMWA_COLOR_NONE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute), removes the GlassSurface rim, and overrides the native TextBox background/border brushes in normal, hover, focused and disabled states. The editor itself remains native, retaining caret, selection, IME and keyboard focus behavior. Unsupported DWM border attributes are ignored on older Windows.

@@ -13,7 +13,7 @@ namespace GlassDock.App.Controls;
 internal sealed class QuickSettingsPanel : Canvas, IUtilityPanel
 {
     internal static readonly UtilityKind[] CircleOrder = [UtilityKind.Wifi, UtilityKind.Bluetooth, UtilityKind.AirplaneMode,
-        UtilityKind.BatterySaver, UtilityKind.NightLight, UtilityKind.Focus];
+        UtilityKind.Focus, UtilityKind.NightLight, UtilityKind.BatterySaver];
     private readonly List<(UtilityButton Button, Border Host)> circles = [];
     private readonly List<VerticalUtilityCapsule> capsules = [];
     private readonly VerticalUtilityCapsule? brightnessCapsule;
@@ -28,7 +28,7 @@ internal sealed class QuickSettingsPanel : Canvas, IUtilityPanel
     private GlassMaterial material = new();
     private LiquidGlassMaterial optics = new();
     private bool highlights, disposed;
-    private double availableHeight = 1000, columnX, rowHeight;
+    private double availableHeight = 1000, gridLeft, gridTop, gridWidth, gridHeight;
     private int capsuleRevision;
     private Vector2 origin;
     public FrameworkElement View => this;
@@ -38,7 +38,7 @@ internal sealed class QuickSettingsPanel : Canvas, IUtilityPanel
     internal event EventHandler? DismissRequested;
     internal event EventHandler? BrightnessMonitorRequested;
     internal FrameworkElement? BrightnessAnchor => brightnessCapsule?.View;
-    internal Vector4 ColumnBounds => new(origin.X + (float)columnX, origin.Y, (float)rowHeight, (float)Height);
+    internal Vector4 ColumnBounds => new(origin.X + (float)gridLeft, origin.Y + (float)gridTop, (float)gridWidth, (float)gridHeight);
     internal IEnumerable<UtilityGlassSurface> CapsuleSurfaces => capsules.Select(c => c.Glass);
     internal bool UseNativeBackdrop { get; set; }
 
@@ -104,27 +104,41 @@ internal sealed class QuickSettingsPanel : Canvas, IUtilityPanel
     private void LayoutControls()
     {
         var gap = 8d * scale;
-        rowHeight = circles.Count == 0 ? diameter : Math.Min(diameter, Math.Max(12, (availableHeight - gap * (circles.Count - 1)) / circles.Count));
-        Height = Math.Min(availableHeight, Math.Max(170 * scale, circles.Count * rowHeight + Math.Max(0, circles.Count - 1) * gap));
+        var columns = Math.Min(2, circles.Count);
+        var rows = columns == 0 ? 0 : (circles.Count + columns - 1) / columns;
+        var rowGap = rows <= 1 ? 0 : Math.Min(gap, availableHeight / (2 * rows));
+        var cellSize = rows == 0 ? 0 : Math.Min(diameter, (availableHeight - rowGap * (rows - 1)) / rows);
+        gridWidth = columns * cellSize + Math.Max(0, columns - 1) * gap;
+        gridHeight = rows * cellSize + Math.Max(0, rows - 1) * rowGap;
+        var minimumBodyHeight = capsules.Count == 0 && rows > 0 ? gridHeight : 120 * scale;
+        var bodyHeight = Math.Min(availableHeight, Math.Max(minimumBodyHeight, gridHeight));
+        Height = bodyHeight;
         var capsuleWidth = 36d;
         capsuleCanvas.Width = capsuleHost.Width = capsules.Count * capsuleWidth + Math.Max(0, capsules.Count - 1) * gap;
-        capsuleCanvas.Height = capsuleHost.Height = Height;
-        columnX = capsules.Count == 0 ? 0 : capsuleHost.Width + (circles.Count == 0 ? 0 : gap);
-        Width = Math.Max(36, columnX + (circles.Count == 0 ? 0 : rowHeight));
+        capsuleCanvas.Height = capsuleHost.Height = bodyHeight;
+        var bodyWidth = capsuleHost.Width + gridWidth + (capsules.Count > 0 && columns > 0 ? gap : 0);
+        Width = Math.Max(36, bodyWidth);
+        var bodyLeft = (Width - bodyWidth) / 2;
+        Canvas.SetLeft(capsuleHost, bodyLeft);
+        gridLeft = Width - bodyLeft - gridWidth;
+        gridTop = (bodyHeight - gridHeight) / 2;
         for (var i = 0; i < capsules.Count; ++i)
         {
-            capsules[i].Configure(capsuleWidth, Height, mode, theme, material, optics, scale, highlights);
+            capsules[i].Configure(capsuleWidth, bodyHeight, mode, theme, material, optics, scale, highlights);
             Canvas.SetLeft(capsules[i].View, i * (capsuleWidth + gap));
         }
         for (var i = 0; i < circles.Count; ++i)
         {
             var (button, host) = circles[i];
-            var size = rowHeight * (button.Definition.Kind is UtilityKind.Wifi or UtilityKind.Bluetooth ? .96 : 1);
-            host.Width = host.Height = size;
-            button.Configure(size, iconSize, theme, mode, size);
+            host.Width = host.Height = cellSize;
+            button.Configure(cellSize, Math.Min(iconSize, cellSize * .54), theme, mode, cellSize);
             button.Glass.Configure(mode, material, optics, highlights, scale);
-            Canvas.SetLeft(host, columnX + (rowHeight - size) / 2);
-            Canvas.SetTop(host, Height - circles.Count * rowHeight - Math.Max(0, circles.Count - 1) * gap + i * (rowHeight + gap));
+            var row = i / columns;
+            var column = i % columns;
+            var rowCount = Math.Min(columns, circles.Count - row * columns);
+            var rowInset = (columns - rowCount) * (cellSize + gap) / 2;
+            Canvas.SetLeft(host, gridLeft + rowInset + column * (cellSize + gap));
+            Canvas.SetTop(host, gridTop + row * (cellSize + rowGap));
         }
         capsuleHost.Visibility = capsules.Count == 0 ? Visibility.Collapsed : capsuleHost.Visibility;
     }

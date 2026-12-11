@@ -187,6 +187,7 @@ public sealed partial class SettingsWindow
 
     private void RefreshGlassRows()
     {
+        if (closed) return;
         refreshingGlass = true;
         inheritGlass.Visibility = glassTarget == "main" ? Visibility.Collapsed : Visibility.Visible;
         inheritGlass.IsChecked = glassTarget == "dock" ? glassDraft.DockOverride is null : glassDraft.Component(glassTarget) is null;

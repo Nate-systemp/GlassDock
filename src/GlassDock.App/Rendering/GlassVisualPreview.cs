@@ -18,14 +18,14 @@ namespace GlassDock.App.Rendering;
 
 internal sealed class GlassVisualPreview : Grid, IDisposable
 {
-    private readonly CanvasControl canvas = new() { IsHitTestVisible = false };
+    private CanvasControl? canvas;
     private readonly TextBlock status = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Bottom, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel icons = new() { Orientation = Orientation.Horizontal, Spacing = 14,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     private readonly List<(string Id, Grid Host, AdaptiveAppIcon Icon, Border Indicator)> buttons = [];
     private readonly LiquidGlassRim rim = new();
     private GlassVisualProfile profile = new();
-    private bool highlights = true, disposed, visible = true;
+    private bool highlights = true, visible = true;
     private CanvasRenderTarget? scene;
     private PixelShaderEffect? shader;
     private GaussianBlurEffect? blur;
@@ -39,21 +39,22 @@ internal sealed class GlassVisualPreview : Grid, IDisposable
     public GlassVisualPreview(IReadOnlyList<DockApplication> applications)
     {
         this.applications = applications;
+        canvas = new() { IsHitTestVisible = false, UseSharedDevice = true };
+        canvas.Draw += Draw;
         Children.Add(canvas); Children.Add(icons); Children.Add(status);
         FocusComponent("main");
-        canvas.Draw += Draw;
         SizeChanged += PreviewSizeChanged;
         AutomationProperties.SetName(this, "Live glass preview with representative dock buttons");
     }
 
     private void PreviewSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        if (!disposed && visible) canvas.Invalidate();
+        if (visible) canvas?.Invalidate();
     }
 
     public void SetVisible(bool value)
     {
-        if (disposed || visible == value) return;
+        if (canvas is null || visible == value) return;
         visible = value;
         if (value) canvas.Invalidate();
         else
@@ -66,7 +67,7 @@ internal sealed class GlassVisualPreview : Grid, IDisposable
 
     public void FocusComponent(string id)
     {
-        if (disposed || focusedComponent == id) return;
+        if (canvas is null || focusedComponent == id) return;
         focusedComponent = id;
         icons.Children.Clear(); buttons.Clear();
         foreach (var app in applications.OrderByDescending(app => app.Id == id).Take(5))
@@ -88,7 +89,7 @@ internal sealed class GlassVisualPreview : Grid, IDisposable
 
     public void Update(GlassVisualProfile value, bool showHighlights)
     {
-        if (disposed) return;
+        if (canvas is null) return;
         if (profile.Mode != value.Mode) ReleaseEffects();
         profile = value.Normalize(); highlights = showHighlights;
         foreach (var (id, host, icon, indicator) in buttons)
@@ -110,12 +111,12 @@ internal sealed class GlassVisualPreview : Grid, IDisposable
             indicator.BorderThickness = new(indicatorMaterial?.EdgeWidth ?? 0);
             indicator.BorderBrush = new SolidColorBrush(Color.FromArgb((byte)(255 * (indicatorMaterial?.EdgeOpacity ?? 0)), 255, 255, 255));
         }
-        if (visible) canvas.Invalidate();
+        if (visible) canvas?.Invalidate();
     }
 
     private void Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
-        if (disposed || !visible || ActualWidth < 1 || ActualHeight < 1) return;
+        if (canvas is null || !visible || ActualWidth < 1 || ActualHeight < 1) return;
         try
         {
             var size = new Vector2((float)ActualWidth, (float)ActualHeight);
@@ -186,13 +187,13 @@ internal sealed class GlassVisualPreview : Grid, IDisposable
 
     public void Dispose()
     {
-        if (disposed) return;
-        disposed = true;
+        if (canvas is not { } detachedCanvas) return;
+        canvas = null;
         SizeChanged -= PreviewSizeChanged;
-        canvas.Draw -= Draw;
+        detachedCanvas.Draw -= Draw;
         ReleaseEffects();
         scene?.Dispose(); scene = null; rim.Dispose();
-        canvas.RemoveFromVisualTree();
+        detachedCanvas.RemoveFromVisualTree();
         icons.Children.Clear();
         buttons.Clear();
         Children.Clear();

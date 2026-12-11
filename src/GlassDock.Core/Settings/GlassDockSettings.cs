@@ -8,6 +8,9 @@ public enum DockDisplayMode
     AllDisplays = 3
 }
 
+public enum AppIconStyle { Original, Custom }
+public sealed record CustomAppIcon(Guid Asset, string Creator, bool UseOriginal = false, bool Imported = false);
+
 public sealed record GlassDockSettings
 {
     public const int CurrentSchemaVersion = 1;
@@ -40,7 +43,7 @@ public sealed record GlassDockSettings
     public const int MinimumPeekDelayMilliseconds = 0;
     public const int MaximumPeekDelayMilliseconds = 30_000;
     public const double MinimumIconSize = 20;
-    public const double MaximumIconSize = 40;
+    public const double MaximumIconSize = 52;
     public const double MinimumMagnificationScale = 1;
     public const double MaximumMagnificationScale = 1.6;
     public const double MinimumIconSpacing = 0;
@@ -63,6 +66,8 @@ public sealed record GlassDockSettings
     public UtilityDisplayMode UtilityDisplayMode { get; init; } = UtilityDisplayMode.Individual;
     public bool SuppressNativeVolumeOsd { get; init; }
     public bool ShowMusicControlPill { get; init; }
+    public AppIconStyle AppIconStyle { get; init; }
+    public Dictionary<string, CustomAppIcon> CustomAppIcons { get; init; } = new(StringComparer.Ordinal);
     public bool LaunchAtStartup { get; init; } = DefaultLaunchAtStartup;
     public bool NotificationBadgesEnabled { get; init; } = DefaultNotificationBadgesEnabled;
     public bool SuppressWindowsTaskbar { get; init; } = true;
@@ -104,6 +109,15 @@ public sealed record GlassDockSettings
 
         return settings with
         {
+            AppIconStyle = Enum.IsDefined(settings.AppIconStyle) ? settings.AppIconStyle : AppIconStyle.Original,
+            CustomAppIcons = (settings.CustomAppIcons ?? new())
+                .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && pair.Key.Length <= 4096 &&
+                    pair.Value is not null && (pair.Value.UseOriginal || pair.Value.Asset != Guid.Empty))
+                .Take(64).ToDictionary(pair => pair.Key, pair => pair.Value with
+                {
+                    Creator = (pair.Value.Creator ?? "").Trim() is var creator && creator.Length > 340
+                        ? creator[..340] : creator
+                }, StringComparer.Ordinal),
             SchemaVersion = CurrentSchemaVersion,
             SelectedUtilities = utilities.Length == 0 ? Array.Empty<UtilityKind>() :
                 settings.SelectedUtilities is not null && utilities.SequenceEqual(settings.SelectedUtilities) ? settings.SelectedUtilities : utilities,

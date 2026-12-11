@@ -28,7 +28,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
         (new((float)SurfaceLeft,
             (float)(lastWindowHeight - lastBottom - lastHeight), (float)lastWidth, (float)lastHeight),
             (float)Math.Min(material.CornerRadius, Math.Min(lastWidth, lastHeight) / 2), (float)lastScale);
-    private GlassDock.Core.Desktop.HomeCardRect[]? surfaceRegions;
+    private GlassDock.Core.Desktop.DockSurfaceRect[]? surfaceRegions;
     private double surfaceRegionScale = 1;
     private (Vector4 Bounds, float Opacity)[] utilitySurfaces = [];
     private readonly List<UtilityMask> utilityMasks = [];
@@ -61,7 +61,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
         for (var i = utilitySurfaces.Length; i < utilityMasks.Count; i++)
             utilityMasks[i].Visual.Opacity = 0;
         var sampling = UseInnerEdge || UseSolidSurface ? 2f : 1f;
-        var size = new Vector2((float)(lastWindowWidth * lastScale), (float)(lastWindowHeight * lastScale)) * sampling;
+        var size = MaskPixelSize(sampling);
         utilityMaskRoot.Size = size;
         for (var i = 0; i < utilitySurfaces.Length; i++)
         {
@@ -87,7 +87,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
         }
     }
 
-    public void SetSurfaceRegions(IEnumerable<GlassDock.Core.Desktop.HomeCardRect> regions, double contentScale = 1)
+    public void SetSurfaceRegions(IEnumerable<GlassDock.Core.Desktop.DockSurfaceRect> regions, double contentScale = 1)
     {
         var next = regions.ToArray();
         if (surfaceRegions is not null && surfaceRegions.SequenceEqual(next) && surfaceRegionScale == contentScale) return;
@@ -216,6 +216,10 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
     private double solidCornerRadius = 28;
 
     private bool hasBounds;
+    private bool compactMasks;
+
+    private Vector2 MaskPixelSize(float sampling) => compactMasks ? Vector2.One :
+        new Vector2((float)(lastWindowWidth * lastScale), (float)(lastWindowHeight * lastScale)) * sampling;
     private double lastWindowWidth;
     private double lastWindowHeight;
     private double lastWidth;
@@ -360,14 +364,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
             RenderingMode = "Solid dock surface";
             Apply(material);
             if (hasBounds)
-                ApplyBounds(
-                    lastWindowWidth,
-                    lastWindowHeight,
-                    lastWidth,
-                    lastHeight,
-                    lastBottom,
-                    lastScale,
-                    lastOpacity);
+                ApplyBounds();
 
             target.SystemBackdrop = output;
             RenderingModeChanged?.Invoke(this, EventArgs.Empty);
@@ -445,14 +442,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
             Apply(material);
 
             if (hasBounds)
-                ApplyBounds(
-                    lastWindowWidth,
-                    lastWindowHeight,
-                    lastWidth,
-                    lastHeight,
-                    lastBottom,
-                    lastScale,
-                    lastOpacity);
+                ApplyBounds();
         }
         catch (Exception exception) when (exception is COMException or ArgumentException)
         {
@@ -550,7 +540,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
     private void UpdateClearBounds()
     {
         if (!hasBounds || clearSpecular is null) return;
-        clearSpecular.SetBounds(lastWindowWidth, lastWindowHeight,
+        clearSpecular.SetBounds(lastWindowWidth, MaskPixelSize(2),
             lastWindowHeight - lastBottom - lastHeight, lastHeight, lastScale, lastWidth, SpecularHighlightAngle);
     }
 
@@ -592,9 +582,10 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
         double height,
         double bottom,
         double scale,
-        double opacity = 1)
+        double opacity = 1,
+        bool compactMasks = false)
     {
-        if (hasBounds && !boundsDirty &&
+        if (hasBounds && !boundsDirty && this.compactMasks == compactMasks &&
             Math.Abs(lastWindowWidth - windowWidth) < 0.001 &&
             Math.Abs(lastWindowHeight - windowHeight) < 0.001 &&
             Math.Abs(lastWidth - width) < 0.001 &&
@@ -620,15 +611,9 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
         lastBottom = bottom;
         lastScale = scale;
         lastOpacity = opacity;
+        this.compactMasks = compactMasks;
 
-        ApplyBounds(
-            windowWidth,
-            windowHeight,
-            width,
-            height,
-            bottom,
-            scale,
-            opacity);
+        ApplyBounds();
         PopupSurfaceChanged?.Invoke(this, EventArgs.Empty);
 
         if (startTicks != 0)
@@ -637,14 +622,7 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
                 System.Diagnostics.Stopwatch.GetTimestamp() - startTicks);
     }
 
-    private void ApplyBounds(
-        double windowWidth,
-        double windowHeight,
-        double width,
-        double height,
-        double bottom,
-        double scale,
-        double opacity)
+    private void ApplyBounds()
     {
         if (geometry is null ||
             visual is null ||
@@ -655,23 +633,19 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
 
         ApplyPresentation();
 
-        var size =
-            new Vector2(
-                (float)(windowWidth * scale),
-                (float)(windowHeight * scale));
-
         var sampling = UseInnerEdge || UseSolidSurface ? 2f : 1f;
+        var size = MaskPixelSize(sampling);
         shape!.Scale = new Vector2(sampling);
-        visual.Size = size * sampling;
-        maskCaptureRoot!.Size = size * sampling;
-        maskSurface.SourceSize = size * sampling;
+        visual.Size = size;
+        maskCaptureRoot!.Size = size;
+        maskSurface.SourceSize = size;
         if (edgeVisual is not null)
         {
             edgeShape!.Scale = new Vector2(sampling);
-            edgeShape.StrokeThickness = (float)(material.BorderThickness * 6 * scale);
+            edgeShape.StrokeThickness = (float)(material.BorderThickness * 6 * lastScale);
 
             var glintScale = new Vector2(sampling);
-            var glintThickness = (float)(material.BorderThickness * 4.2 * scale);
+            var glintThickness = (float)(material.BorderThickness * 4.2 * lastScale);
             if (specularLeftTopShape is not null)
             {
                 specularLeftTopShape.Scale = glintScale;
@@ -688,9 +662,9 @@ internal sealed class DesktopGlassBackdrop : SystemBackdrop
                 specularLeftBottomShape.StrokeThickness = glintThickness;
             }
 
-            edgeVisual.Size = size * sampling;
-            edgeCaptureRoot!.Size = size * sampling;
-            edgeSurface!.SourceSize = size * sampling;
+            edgeVisual.Size = size;
+            edgeCaptureRoot!.Size = size;
+            edgeSurface!.SourceSize = size;
         }
 
         UpdateClearBounds();

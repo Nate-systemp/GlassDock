@@ -186,30 +186,34 @@ internal sealed class WindowPreviewWindow : Window
         more.FontFamily = new("Segoe UI Variable Text");
         animation = DispatcherQueue.CreateTimer();
         animation.Interval = TimeSpan.FromMilliseconds(16);
-        animation.Tick += (_, _) =>
-        {
-            var moving = Advance();
-            Draw();
-            if (session.CompleteTransition(progress))
-            {
-                SyncHoveredCard();
-                moving = true;
-            }
-            if (visibility == 0 && visibilityTo == 0) FinishHide();
-            else if (!moving) animation.Stop();
-        };
+        animation.Tick += AnimationTick;
         Closed += (_, _) =>
         {
             closed = true;
             isShown = false;
             focusHideDelay?.Cancel();
             animation.Stop();
+            animation.Tick -= AnimationTick;
             desktopFocus.Dispose();
             ClearCards();
             placement.Dispose();
             host.Dispose();
             SystemBackdrop = null;
         };
+    }
+
+    private void AnimationTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        if (closed) return;
+        var moving = Advance();
+        Draw();
+        if (session.CompleteTransition(progress))
+        {
+            SyncHoveredCard();
+            moving = true;
+        }
+        if (visibility == 0 && visibilityTo == 0) FinishHide();
+        else if (!moving) animation.Stop();
     }
 
     public void ApplyAppearance(DockAppearanceSettings appearance, DockAppearanceMode mode)

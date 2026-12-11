@@ -33,13 +33,14 @@ public sealed partial class DesktopOverlayWindow : Window
     private readonly Grid root = new() { Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(1, 0, 0, 0)) };
     private readonly GlassSurface surface = new()
     {
-        UseDesktopBackdrop = true, UsePlainSurface = true, Width = 120, Height = 5, Opacity = 0,
+        UseDesktopBackdrop = true, UsePlainSurface = true, Width = 0, Height = 0, Opacity = 0,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
         Margin = new Thickness(0, 0, 0, 16)
     };
     private readonly Border indicator = new()
     {
-        Width = 120, Height = 5, CornerRadius = new CornerRadius(2.5),
+        Width = DockTransitionGeometry.CollapsedWidth, Height = DockTransitionGeometry.CollapsedHeight,
+        CornerRadius = new CornerRadius(DockTransitionGeometry.CollapsedHeight / 2),
         Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(220, 225, 225, 230)),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
         Margin = new Thickness(0, 0, 0, 16), IsHitTestVisible = false
@@ -143,7 +144,6 @@ public sealed partial class DesktopOverlayWindow : Window
     private CancellationTokenSource? pillHideDelay;
     private TaskbarDevelopmentSession? taskbarSession;
     private DevelopmentWindow? controls;
-    private GlassHomeWindow? home;
     private Window? lab;
     private bool pointerInsideDock;
     private bool heldTransition;
@@ -194,8 +194,8 @@ public sealed partial class DesktopOverlayWindow : Window
     public double BottomMargin { get; private set; }
     private double DockScale => settingsSession.Current.DockSize;
     private DockSizing appliedSizing;
-    private DockSizing Sizing => new(DockScale, settingsSession.Current.IconSize, settingsSession.Current.PinnedPlacement, settingsSession.Current.FloatingDockGap);
-    private double AvailableDockWidth => Math.Max(120d, (root.ActualWidth > 0 ? root.ActualWidth : windowManager.CurrentHostWidthDips) - Math.Max(GridUtilities ? 128d : 32d, MusicSideReservation));
+    private DockSizing Sizing => new(DockScale, settingsSession.Current.PinnedPlacement, settingsSession.Current.FloatingDockGap);
+    private double AvailableDockWidth => Math.Max(120d, (root.ActualWidth > 0 ? root.ActualWidth : windowManager.CurrentHostWidthDips) - Math.Max(UtilitySideReservation, MusicSideReservation));
     private DockAppearanceSettings Appearance => settingsSession.Appearance.ForDock(DockScale)
         .FitAppRow(VisibleDockApplications.Count, AvailableDockWidth, 36d * DockScale);
     private bool HoverWaveEnabled => !safeMode && settingsSession.Current.HoverWaveEnabled;
@@ -269,7 +269,7 @@ public sealed partial class DesktopOverlayWindow : Window
         windowManager.Position(0, settingsSession.DisplayMode);
         applications.RefreshFilter();
         UpdateBackdropBounds();
-        if (state.State is DockState.Idle or DockState.Hovering)
+        if (state.State != DockState.Expanded)
             UpdatePeekInput();
         else
             UpdateDockWaveOutline();
@@ -458,7 +458,6 @@ public sealed partial class DesktopOverlayWindow : Window
         {
             UpdateBackdropBounds();
             if (state.State is DockState.Idle or DockState.Hovering) UpdatePeekInput();
-            else UpdateDockWaveOutline();
             if (!animation.IsPlacementAnimating && state.State == DockState.Hovering &&
                 !previews.HoldsDock && !windowManager.IsPointerInsideInput())
                 SchedulePillHide();
@@ -526,7 +525,7 @@ public sealed partial class DesktopOverlayWindow : Window
             UpdateBackdropBounds();
 
             relocationStage = "input geometry";
-            if (state.State is DockState.Idle or DockState.Hovering)
+            if (state.State != DockState.Expanded)
                 UpdatePeekInput();
             else
                 UpdateDockWaveOutline();
@@ -566,15 +565,8 @@ public sealed partial class DesktopOverlayWindow : Window
                         "InputHelper",
                         "GlassDock.InputHelper.exe"));
 
-            keyboard.BareWindowsRequested += (_, _) => RequestDockToggle();
-            keyboard.HomeRequested += (_, _) =>
-            {
-                if (home is { IsVisible: true })
-                    home.HideHome();
-
-                RequestDockToggle();
-            };
-            keyboard.LauncherRequested += (_, _) => ShowHome();
+            keyboard.BareWindowsRequested += (_, _) => ToggleLauncher();
+            keyboard.HomeRequested += (_, _) => RequestDockToggle();
             keyboard.DockShortcutRequested += OnDockShortcut;
             keyboard.RecoveryRequested += (_, _) => RestoreTaskbar();
         }
@@ -598,7 +590,6 @@ public sealed partial class DesktopOverlayWindow : Window
         var menu = new MenuFlyout();
         MenuItem(menu, "Dock Settings", ShowSettings);
         MenuItem(menu, "Enable notification badges", async () => await EnableNotificationBadgesAsync());
-        MenuItem(menu, "Open Glass Home", ShowHome);
         menu.Items.Add(new MenuFlyoutSeparator());
         MenuItem(menu, "Restore Windows taskbar", RestoreTaskbar);
         MenuItem(menu, "Glass Material Laboratory", ShowLab);
@@ -619,9 +610,9 @@ public sealed partial class DesktopOverlayWindow : Window
         };
         Closed += OnClosed;
         windowManager.Position(0, settingsSession.DisplayMode);
-        surface.Margin = indicator.Margin = new Thickness(0, 0, 0, PeekRestBottom);
+        indicator.Margin = new Thickness(0, 0, 0, PeekRestBottom);
         indicator.Opacity = 1;
-        windowManager.SetPeekInteraction(PeekRestBottom);
+        UpdatePeekInput();
         QueueDesktopStartup();
     }
 
@@ -665,11 +656,14 @@ public sealed partial class DesktopOverlayWindow : Window
         windowManager.Position(0, settingsSession.DisplayMode);
         displayTimer.Start();
         state.Show();
-        animation.SetBottom(PeekRestBottom);
+        animation.SetPeekBottom(PeekRestBottom);
         indicator.Opacity = 1;
         ApplyMaterial(false);
         if (ownsApplicationService)
+        {
+            applicationService.SetIconPreferences(settingsSession.Current);
             applicationService.Start();
+        }
         if (ownsGlobalServices)
         {
             if (notificationBadgesRequested)
@@ -771,7 +765,6 @@ public sealed partial class DesktopOverlayWindow : Window
     private void UpdateApplicationSizing()
     {
         var appearance = Appearance;
-        musicPill?.SetPlayPauseIconSize(appearance.IconSize);
         icons.Spacing = appearance.IconSpacing;
         foreach (var button in applicationButtons.Values)
             if (button.Content is Grid content && content.Children.FirstOrDefault() is AdaptiveAppIcon icon)
@@ -1887,11 +1880,11 @@ public sealed partial class DesktopOverlayWindow : Window
         if (DockPinLock) return;
         state.Enter();
         indicator.Opacity = 1;
-        animation.AnimateBottom(BottomMargin, 180);
+        animation.AnimatePeekBottom(BottomMargin, 180);
         UpdatePeekInput();
     }
 
-    private void UpdatePeekInput() => windowManager.SetPeekInteraction(surface.Margin.Bottom);
+    private void UpdatePeekInput() => windowManager.SetPeekInteraction(indicator.Margin.Bottom, DockScale);
 
     private void OnInteractionHoldChanged()
     {
@@ -2159,8 +2152,7 @@ public sealed partial class DesktopOverlayWindow : Window
 
     private void UpdateDockWaveOutline()
     {
-        if (state.State != DockState.Expanded &&
-            state.State != DockState.Expanding && state.State != DockState.Collapsing)
+        if (state.State != DockState.Expanded)
         {
             return;
         }
@@ -2388,6 +2380,34 @@ public sealed partial class DesktopOverlayWindow : Window
         UpdateDockWaveOutline();
     }
 
+    private DockLauncherWindow? launcher;
+
+    private void ToggleLauncher()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            DispatcherQueue.TryEnqueue(ToggleLauncher);
+            return;
+        }
+        if (closing) return;
+        if (launcher is { } current)
+        {
+            if (current.IsMinimized)
+            {
+                current.RestoreForInput();
+                return;
+            }
+            launcher = null;
+            current.Close();
+            return;
+        }
+
+        var area = WindowsMonitorService.GetWorkAreaForWindow(GetForegroundWindowForDockKeyboard());
+        var window = new DockLauncherWindow(applicationService, settingsSession.Appearance);
+        launcher = window;
+        window.Closed += (_, _) => { if (ReferenceEquals(launcher, window)) launcher = null; };
+        window.Show(area);
+    }
     private void RequestDockToggle()
     {
         if (!DispatcherQueue.HasThreadAccess)
@@ -2448,7 +2468,7 @@ public sealed partial class DesktopOverlayWindow : Window
         if (state.State == DockState.Expanded || (!resume && state.State == DockState.Expanding)) return;
         var reversing = state.State == DockState.Collapsing;
         var revision = state.Expand();
-        UpdateDockWaveOutline();
+        UpdatePeekInput();
         if (!reversing) ApplyMaterial(true);
         var targetWidth = CalculateTargetDockWidth();
         if (await animation.AnimateAsync(true, targetWidth, ExpandedDockHeight, BottomMargin) &&
@@ -2492,6 +2512,7 @@ public sealed partial class DesktopOverlayWindow : Window
 
         collapseDelay?.Cancel();
         var revision = state.Collapse();
+        UpdatePeekInput();
         icons.IsHitTestVisible = false;
         if (await animation.AnimateAsync(false, CalculateTargetDockWidth(), ExpandedDockHeight, BottomMargin) &&
             !closing && !shutdown.IsRequested && revision == state.Revision)
@@ -2519,7 +2540,7 @@ public sealed partial class DesktopOverlayWindow : Window
     {
         if (DockPinLock || pillHideDelay is not null || closing || snippingPending || previews.HoldsDock ||
             state.State is not (DockState.Idle or DockState.Hovering) ||
-            surface.Margin.Bottom <= PeekRestBottom + 0.01) return;
+            indicator.Margin.Bottom <= PeekRestBottom + 0.01) return;
         var delay = new CancellationTokenSource();
         pillHideDelay = delay;
         try
@@ -2530,7 +2551,7 @@ public sealed partial class DesktopOverlayWindow : Window
             pointerInsideDock = windowManager.IsPointerInsideInput();
             if (pointerInsideDock) return;
             state.LeavePeek();
-            animation.AnimateBottom(PeekRestBottom, PillHideDurationMilliseconds);
+            animation.AnimatePeekBottom(PeekRestBottom, PillHideDurationMilliseconds);
         }
         catch (OperationCanceledException) { }
         finally
@@ -2541,7 +2562,8 @@ public sealed partial class DesktopOverlayWindow : Window
     }
     private async void ScheduleCollapse()
     {
-        if (DockPinLock || collapseDelay is { IsCancellationRequested: false } || closing || snippingPending || previews.HoldsDock || keyboardDockNavigation) return;
+        if (state.State != DockState.Expanded || DockPinLock || collapseDelay is { IsCancellationRequested: false } ||
+            closing || snippingPending || previews.HoldsDock || keyboardDockNavigation) return;
         var delay = new CancellationTokenSource();
         collapseDelay = delay;
         try
@@ -2700,7 +2722,6 @@ public sealed partial class DesktopOverlayWindow : Window
         double indicatorBottom,
         double surfaceHeight)
     {
-        animation.SetPlacementHeight(Math.Max(ExpandedDockHeight, surfaceHeight));
         surface.Height = Math.Max(ExpandedDockHeight, surfaceHeight);
         surface.Margin = new Thickness(0, 0, 0, surfaceBottom);
         icons.Margin = new Thickness(0, 0, 0, contentBottom);
@@ -2776,7 +2797,8 @@ public sealed partial class DesktopOverlayWindow : Window
             surface.ActualHeight,
             surface.Margin.Bottom,
             root.XamlRoot?.RasterizationScale ?? 1,
-            surface.Opacity);
+            surface.Opacity,
+            compactMasks: surface.Opacity == 0 && state.State is (DockState.Idle or DockState.Hovering or DockState.Hidden));
 
         if (state.State is DockState.Expanded or DockState.Expanding)
         {
@@ -2823,6 +2845,7 @@ public sealed partial class DesktopOverlayWindow : Window
         GlassDockSettingsChangedEventArgs eventArgs)
     {
         if (closing) return;
+        if (ownsApplicationService) applicationService.SetIconPreferences(eventArgs.Settings);
         CancelReorder();
         AbortDragLens();
 
@@ -2838,6 +2861,7 @@ public sealed partial class DesktopOverlayWindow : Window
         ApplyHoverWaveSetting(eventArgs.Settings.HoverWaveEnabled);
         ApplyAppearance(settingsSession.Appearance,
             eventArgs.Settings.DockAppearanceMode);
+        if (state.State != DockState.Expanded) UpdatePeekInput();
 
         if (eventArgs.Settings.HoverToExpandOnly &&
             state.State is DockState.Idle or DockState.Hovering &&
@@ -2900,15 +2924,12 @@ public sealed partial class DesktopOverlayWindow : Window
             if (pinnedPlacementActive) SetPinnedPlacementInstant(true);
             ApplyMaterial(expanded: true, dockAppearance: dockAppearance);
         }
-        else
+        else if (state.State is DockState.Expanding or DockState.Collapsing)
         {
-            ApplyMaterial(expanded: false, dockAppearance: dockAppearance);
-            if (state.State is DockState.Idle or DockState.Hovering)
-            {
-                surface.Width = 120 * DockScale;
-                surface.Height = 5 * DockScale;
-            }
+            animation.RetargetExpandedSize(CalculateTargetDockWidth(), ExpandedDockHeight);
+            ApplyMaterial(expanded: true, dockAppearance: dockAppearance);
         }
+        else ApplyMaterial(expanded: false, dockAppearance: dockAppearance);
 
         UpdateBackdropBounds();
         previews.Reposition();
@@ -2964,12 +2985,8 @@ public sealed partial class DesktopOverlayWindow : Window
             GlassDockSettings.MinimumBottomMargin,
             GlassDockSettings.MaximumBottomMargin) * DockScale;
 
-        if (!DockPinLock)
-        {
-            icons.Margin = new Thickness(0, 0, 0, BottomMargin);
-            if (state.State == DockState.Expanded) animation.SetBottom(BottomMargin);
-            else if (state.State == DockState.Expanding) animation.AnimateBottom(BottomMargin, 180);
-        }
+        if (!DockPinLock && state.State is (DockState.Expanded or DockState.Expanding or DockState.Collapsing))
+            animation.SetExpandedBottom(BottomMargin);
 
         if (repositionNativeWindow)
             windowManager.Position(0, settingsSession.DisplayMode);
@@ -3026,7 +3043,12 @@ public sealed partial class DesktopOverlayWindow : Window
                 badges,
                 VisibleDockApplications.Take(6).Select(item => item.Application).ToArray(),
                 applicationService);
-            created.Closed += (_, _) => settingsWindow.Release(created);
+            void ReleaseSettings(object sender, WindowEventArgs args)
+            {
+                created.Closed -= ReleaseSettings;
+                settingsWindow.Release(created);
+            }
+            created.Closed += ReleaseSettings;
             return created;
         });
         window.ShowCentered(WinRT.Interop.WindowNative.GetWindowHandle(this));
@@ -3043,44 +3065,6 @@ public sealed partial class DesktopOverlayWindow : Window
         controls.Activate();
     }
 
-    internal Action? ShowHomeOverride { get; set; }
-
-    public void ShowHome()
-    {
-        if (closing || shutdown.IsRequested) return;
-        if (ShowHomeOverride is { } showSharedHome) { showSharedHome(); return; }
-        if (home is null)
-        {
-            var window = new GlassHomeWindow(settingsSession, applicationService,
-                WinRT.Interop.WindowNative.GetWindowHandle(this),
-                async app =>
-                {
-                    if (app.IsRunning || app.Windows.Count > 0)
-                    {
-                        var target = DockWindowClick.SelectWindow(app.Windows,
-                            applicationService.CanInteractWithWindow, applicationService.IsForeground);
-                        return target is not null &&
-                            (applicationService.ActivateWindow(target) || await keyboard.RestoreElevatedWindowAsync(target));
-                    }
-                    return applicationService.LaunchOrActivate(app, WinRT.Interop.WindowNative.GetWindowHandle(this));
-                });
-            home = window;
-            window.HomeVisibilityChanged += (_, _) =>
-            {
-                if (ReferenceEquals(home, window))
-                    keyboard.CaptureBareWindowsKey = window.IsVisible;
-            };
-            window.Closed += (_, _) =>
-            {
-                keyboard.CaptureBareWindowsKey = false;
-                if (ReferenceEquals(home, window))
-                    home = null;
-            };
-        }
-
-        home.Toggle();
-        keyboard.CaptureBareWindowsKey = home.IsVisible;
-    }
     public void ShowLab()
     {
         if (closing || shutdown.IsRequested) return;
@@ -3283,6 +3267,7 @@ public sealed partial class DesktopOverlayWindow : Window
         AbortDragLens();
         SetMusicControls(null);
         DisposeUtilities();
+        launcher?.Close();
         liquidGlass.Dispose();
         root.ContextFlyout?.Hide();
 
@@ -3313,9 +3298,6 @@ public sealed partial class DesktopOverlayWindow : Window
         controls = null;
         controlsToClose?.Close();
 
-        var homeToClose = home;
-        home = null;
-        homeToClose?.Close();
 
         var labToClose = lab;
         lab = null;

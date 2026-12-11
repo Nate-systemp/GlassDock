@@ -266,16 +266,8 @@ public sealed class DockHoverMagnificationTests
         foreach (var progress in new[] { 1d, .75, .5, .25, 0 })
         {
             hover.Step(row, 20 + (1 - progress) * 200, true);
-            var width = 400d;
-            var height = 68d;
-            var geometry = DockTransitionGeometry.At(progress, width, height);
-            Assert.Equal(progress,
-                DockTransitionTiming.Progress(geometry.Width, geometry.Height, width, height), 8);
-            if (progress == 0)
-            {
-                Assert.Equal(120, geometry.Width);
-                Assert.Equal(5, geometry.Height);
-            }
+            Assert.Equal(24 - 92 * (1 - progress),
+                DockTransitionGeometry.SlideBottom(progress, 68, 24), 8);
         }
     }
 }
